@@ -313,6 +313,7 @@
   .legacy-banner { display: flex; align-items: center; gap: 12px; margin: 20px 24px 0; padding: 12px 14px; border-radius: 10px;
     background: rgba(250,178,25,0.08); border: 1px solid rgba(250,178,25,0.35); }
   .legacy-banner[hidden] { display: none; }
+  .pair[hidden] { display: none; }
   .legacy-banner svg { color: var(--warning); flex: none; }
   .legacy-banner span { flex: 1; min-width: 0; }
   .legacy-banner .btn { text-decoration: none; white-space: nowrap; }
@@ -387,7 +388,7 @@
     <select id="hubSel"></select>
   </label>
   <label class="hint">Enrollment <select id="enrollDevice"><option value="">New device</option></select></label>
-  <div class="tabs seg" id="osTabs"><button data-os="win" class="on">Windows command</button><button data-os="app">Desktop app (Windows / Mac)</button><button data-os="linux">Mac / Linux command</button></div>
+  <div class="tabs seg" id="osTabs"><button data-os="win" class="on">Windows command</button><button data-os="app">Desktop app (Windows / Mac)</button><button data-os="linux">Mac / Linux command</button><button data-os="deb">Proxmox / Debian server</button></div>
   <div class="cmd" id="cmdRow"><code id="cmd"></code><button class="btn" id="copyBtn">Copy</button></div>
   <div class="hint" id="cmdHint"></div>
   <div class="pair" id="pairRow" hidden><span class="hint">Desktop invitation</span><code id="pairCode" style="overflow-wrap:anywhere;user-select:all"></code> <button class="btn" id="copyPair">Copy</button><span class="hint" id="pairHint"></span></div>
@@ -974,7 +975,8 @@ async function updateCmd() {
   const request = ++invitationRequest, dest = $('#hubSel').value, id = $('#enrollDevice').value || null;
   $('#cmd').textContent = ''; $('#viewUrl').textContent = ''; $('#pairCode').textContent = '';
   $('#cmdRow').style.display = osTab === 'app' ? 'none' : ''; $('#pairRow').hidden = osTab !== 'app';
-  const useTailscaleAuto = !!(info?.tailscaleOrigin && info?.tailscaleAutoJoin && dest === info.tailscaleOrigin && !id);
+  // The server package always enrolls with a one-time invitation, so it never uses auto-connect.
+  const useTailscaleAuto = !!(info?.tailscaleOrigin && info?.tailscaleAutoJoin && dest === info.tailscaleOrigin && !id) && osTab !== 'deb';
   $('#cmdHint').textContent = useTailscaleAuto
     ? (osTab === 'app'
         ? 'Devices signed in to your Tailscale account discover this hub automatically in Setup. You can also copy the one-time invitation below.'
@@ -1011,6 +1013,8 @@ async function updateCmd() {
       $('#pairHint').textContent = useTailscaleAuto ? 'Optional manual invitation (10 min).' : 'Paste into Connect on the other computer.';
     } else if (osTab === 'win') {
       $('#cmd').textContent = "irm -UseBasicParsing -MaximumRedirection 0 -Headers @{Authorization='Bearer " + code + "'} '" + dest + "/install.ps1' | iex";
+    } else if (osTab === 'deb') {
+      $('#cmd').textContent = "D=$(mktemp -d) && curl -q --proto '=https' -fsS -o \"$D/device-monitor-agent.deb\" '" + dest + "/device-monitor-agent.deb' && apt-get install -y \"$D/device-monitor-agent.deb\" && rm -rf \"$D\" && device-monitor-enroll '" + dest + "' <<'DM_INVITE'\n" + code + "\nDM_INVITE";
     } else {
       $('#cmd').textContent = "curl -q --proto '=https' -fsS -H @- '" + dest + "/install.sh' <<'DM_HEADER' | bash\nAuthorization: Bearer " + code + "\nDM_HEADER";
     }
