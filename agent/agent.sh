@@ -132,6 +132,63 @@ if not any(g['app'] == 'ComfyUI' for g in groups) and (get('http://127.0.0.1:818
     if g['models']: groups.append(g)
 print(json.dumps(groups[:8], separators=(',', ':')))
 PY
+# Keep only numeric counters between reports, keyed by PID and start time.
+read -r -d '' APPS_PY <<'PY'
+import json, os, subprocess, sys, time
+then, prev = json.loads(sys.stdin.readline() or '[0,{}]')
+ticks = os.sysconf('SC_CLK_TCK') * (os.cpu_count() or 1)
+page = os.sysconf('SC_PAGE_SIZE')
+gpu = {}
+try:
+    lines = subprocess.check_output(['nvidia-smi','pmon','-s','u','-c','1'], timeout=2, stderr=subprocess.DEVNULL).splitlines()
+    for line in lines:
+        fields = line.split()
+        if len(fields) >= 4 and fields[1].isdigit() and fields[3].isdigit():
+            gpu[int(fields[1])] = int(fields[3])
+except (OSError, subprocess.SubprocessError):
+    pass
+now = time.monotonic()
+tasks = {}
+try:
+    import runpy
+    mapper = runpy.run_path(sys.argv[1])
+    tasks = mapper['resolve'](mapper['processes']())
+except Exception:
+    pass
+current, apps = {}, {}
+for pid in os.listdir('/proc'):
+    if not pid.isdigit() or int(pid) == os.getpid(): continue
+    try:
+        with open('/proc/'+pid+'/stat', 'rb') as f: data = f.read()
+        fields = data[data.rindex(b')')+2:].split()
+        rss = int(fields[21]) * page
+        if rss <= 0: continue
+        key = pid + ':' + fields[19].decode()
+        current[key] = int(fields[11]) + int(fields[12])
+        if key not in prev or now <= then: continue
+        try: name = os.path.basename(os.readlink('/proc/'+pid+'/exe'))
+        except OSError: name = data[data.index(b'(')+1:data.rindex(b')')].decode(errors='replace')
+        if int(pid) in tasks:
+            group, tool, title = tasks[int(pid)]
+            row = apps.setdefault(group, dict(name=tool,task=title,cpu=0,mem=0,gpu=None))
+        else:
+            row = apps.setdefault(name, dict(name=name[:64],cpu=0,mem=0,gpu=None))
+        row['cpu'] += 100 * (current[key]-prev[key]) / ((now-then)*ticks)
+        row['mem'] += rss
+        if int(pid) in gpu: row['gpu'] = (row['gpu'] or 0) + gpu[int(pid)]
+    except (OSError, ValueError, IndexError): continue
+top = []
+for metric in ('cpu','gpu','mem','cpu'):
+    if not apps or len(top) == 3: break
+    name = max(apps, key=lambda n: apps[n][metric] or 0)
+    if metric == 'gpu' and not apps[name][metric]: continue
+    top.append(apps.pop(name))
+print(json.dumps([now,current],separators=(',',':')))
+print(json.dumps(top,separators=(',',':')))
+others = sorted((a for a in apps.values() if a.get('task')), key=lambda a: -a['cpu'])
+print(json.dumps(others[:8],separators=(',',':')))
+PY
+APP_STATE='[0,{}]'
 AI_N=0
 PREV_CPU="$(read_cpu)"; PREV_NET="$(read_net)"; PREV_DISK="$(read_disk)"; PREV_T=$(date +%s.%N)
 sleep "$INTERVAL"
@@ -172,7 +229,17 @@ while true; do
     GPUS="$GPUS${GPUS:+,}{\"name\":\"AMD GPU\",\"vendor\":\"amd\",\"usage\":$U,\"temp\":$GT,\"memUsed\":$MU,\"memTotal\":$MT,\"power\":$GP}"
   done
 
-  BODY="{\"id\":\"$(esc "${DEVICE_ID:-$ID}")\",\"hostname\":\"$(esc "$HOST")\",\"platform\":\"linux\",\"appVersion\":\"$(esc "${DM_APP_VERSION:-}")\",\"os\":\"$(esc "$OS")\",\"formFactor\":\"$FORM\",\"power\":{\"cpu\":$(num "$CPU_W")},\"uptime\":$UPTIME,\"cpu\":{\"name\":\"$(esc "$CPU_NAME")\",\"threads\":$THREADS,\"clockMHz\":$MHZ,\"temp\":$(cpu_temp),$CPU_JSON},\"memory\":{$MEM},\"gpus\":[$GPUS],\"disks\":[$DISKS],$RATES,\"ai\":${AI:-null}}"
+  APPS=""; OTHER=""
+  if [ -n "$PY3" ]; then
+    RESULT="$("$PY3" -I -c "$APPS_PY" "$DIR/taskmap.py" <<< "$APP_STATE" 2>/dev/null)"
+    if [[ "$RESULT" == *$'\n'* ]]; then
+      APP_STATE="${RESULT%%$'\n'*}"
+      REST="${RESULT#*$'\n'}"
+      APPS="${REST%%$'\n'*}"
+      OTHER="${REST#*$'\n'}"
+    fi
+  fi
+  BODY="{\"id\":\"$(esc "${DEVICE_ID:-$ID}")\",\"hostname\":\"$(esc "$HOST")\",\"platform\":\"linux\",\"appVersion\":\"$(esc "${DM_APP_VERSION:-}")\",\"os\":\"$(esc "$OS")\",\"formFactor\":\"$FORM\",\"power\":{\"cpu\":$(num "$CPU_W")},\"uptime\":$UPTIME,\"cpu\":{\"name\":\"$(esc "$CPU_NAME")\",\"threads\":$THREADS,\"clockMHz\":$MHZ,\"temp\":$(cpu_temp),$CPU_JSON},\"memory\":{$MEM},\"gpus\":[$GPUS],\"disks\":[$DISKS],$RATES,\"otherTasks\":${OTHER:-null},\"apps\":${APPS:-null},\"ai\":${AI:-null}}"
   if [ "$DM_REPORT_PIPE" = 1 ]; then
     printf '%s\n' "$BODY"
   else

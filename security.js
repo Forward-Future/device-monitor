@@ -23,6 +23,13 @@ const PLATFORMS = new Set(['windows', 'linux', 'macos']);
 const ACTIONS = new Set(['sleep', 'restart', 'shutdown']);
 const MAC_RE = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
+function liveApps(rows, limit) {
+  return list(rows, limit).filter(isObj).map(a => ({
+    ...(['Claude Code','Codex','T3'].includes(a.name) && typeof a.task === 'string' ? { task: str(a.task, 64) } : {}),
+    name: str(a.name, 64), cpu: num(a.cpu, 0, 100), gpu: num(a.gpu, 0, 100), mem: num(a.mem),
+  })).filter(a => a.name);
+}
+
 // Rebuilds a report from known fields only, with every value coerced to the expected type.
 // Anything an agent sends that isn't listed here is dropped, so the dashboard only ever sees
 // strings where it expects strings and finite numbers where it expects numbers.
@@ -53,6 +60,8 @@ function normalizeReport(b) {
       tempSource: cpu.tempSource === 'acpi' ? 'acpi' : null,
     },
     memory: { total: num(mem.total), used: num(mem.used) },
+    apps: liveApps(b.apps, 3),
+    otherTasks: liveApps(b.otherTasks, 8).filter(a => a.task),
     gpus: list(b.gpus, 32).filter(isObj).map(g => ({
       name: str(g.name, 120), vendor: str(g.vendor, 20),
       usage: num(g.usage, 0, 100), temp: num(g.temp, -60, 250),

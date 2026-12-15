@@ -152,9 +152,10 @@ while ($true) {
         power = Num $f[5]; powerLimit = Num $f[6]; fan = Num $f[7]; clockMHz = Num $f[8] }
     }
   }
+  $engines = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine)
   if ($gpus.Count -eq 0) {
     # Generic fallback (AMD/Intel): Windows GPU engine counters.
-    $eng = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.Name -match 'engtype_3D' }
+    $eng = $engines | Where-Object { $_.Name -match 'engtype_3D' }
     $mem = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory
     $byLuid = @{}
     foreach ($e in $eng) { if ($e.Name -match 'luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)') { $byLuid[$Matches[1]] += [double]$e.UtilizationPercentage } }
@@ -216,6 +217,40 @@ while ($true) {
   $payload.net = $netRate; $payload.diskIO = $diskRate; $payload.temps = $temps; $payload.fans = $fans
   if ($aiTick++ % 5 -eq 0) { $ai = Get-AiModels }
   $payload.ai = $ai
+
+  # Aggregate executable instances and use the busiest GPU engine per app.
+  try {
+    $apps = @{}; $owners = @{}
+    foreach ($proc in (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process)) {
+      if (!$proc.IDProcess -or $proc.Name -eq '_Total') { continue }
+      $name = $proc.Name -replace '#[0-9]+$', ''
+      if (!$apps.ContainsKey($name)) {
+        $apps[$name] = [pscustomobject]@{name=$name; cpu=0.0; mem=0.0; gpu=$null}
+      }
+      $row = $apps[$name]
+      $row.cpu += [double]$proc.PercentProcessorTime / [Environment]::ProcessorCount
+      $row.mem += [double]$proc.WorkingSetPrivate
+      $owners[[string]$proc.IDProcess] = $row
+    }
+    $loads = @{}
+    foreach ($engine in $engines) {
+      if ($engine.Name -notmatch '^pid_(\d+)_(.+)$') { continue }
+      $row = $owners[$Matches[1]]
+      if (!$row) { continue }
+      $key = $row.name + ':' + $Matches[2]
+      $loads[$key] += [double]$engine.UtilizationPercentage
+      $row.gpu = [math]::Max([double]$row.gpu, [double]$loads[$key])
+    }
+    $selected = 0
+    $payload.apps = @(foreach ($metric in 'cpu','gpu','mem','cpu') {
+      $winner = $apps.Values | Sort-Object -Property $metric -Descending | Select-Object -First 1
+      if (!$winner -or ($metric -eq 'gpu' -and !$winner.gpu)) { continue }
+      $winner
+      $apps.Remove($winner.name)
+      $selected++
+      if ($selected -eq 3) { break }
+    })
+  } catch { $payload.apps = @() }
 
   if ($null -ne $usage) {
     try {

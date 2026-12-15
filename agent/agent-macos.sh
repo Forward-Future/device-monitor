@@ -40,8 +40,51 @@ read_disk() {
     }
     END { printf "%.0f %.0f\n", r, w }'
 }
-cpu_usage() {   # two samples 1s apart; the second one is the real reading
-  top -l 2 -n 0 -s 1 | awk '/^CPU usage/ { idle = $7 } END { sub(/%/, "", idle); if (idle == "") print "null"; else printf "%.1f", 100 - idle }'
+# Use the same second sample for machine and app load. Resolve bundle
+# names locally from executable paths. Never forward paths or arguments.
+activity() {
+  top -l 2 -s 1 -stats pid,cpu,mem | perl -MJSON::PP -e '
+    my $threads = shift || 1;
+    open(my $fh, "<&=3");
+    my $tasks = eval { decode_json(scalar <$fh>) } || {};
+    my ($idle, %samples, %apps);
+    my %units = (B=>1,K=>1024,M=>1048576,G=>1073741824,T=>1099511627776);
+    while (<STDIN>) {
+      if (/^CPU usage:.*?([0-9.]+)% idle/) { $idle=$1; %samples=(); next }
+      next unless /^\s*([0-9]+)\s+([0-9.]+)\s+([0-9.]+)([BKMGT])/;
+      $samples{$1}=[$2/$threads, $3*$units{$4}] if $1;
+    }
+    print defined($idle) ? sprintf("%.1f",100-$idle) : "null";
+    print "\n";
+    open(my $ps, "-|", "/bin/ps", "-axww", "-o", "pid=,comm=") or exit;
+    while (<$ps>) {
+      next unless /^\s*(\d+)\s+(.+?)\s*$/;
+      my ($sample,$path,$task)=($samples{$1},$2,$tasks->{$1});
+      next unless $sample;
+      my ($name) = $path =~ m{(?:^|/)([^/]+)\.app/Contents/};
+      if (!$name) { $name=$path; $name =~ s{.*/}{} }
+      next unless length($name);
+      my $row;
+      if ($task) {
+        $row = $apps{"task:".$task->[0]} ||= {name=>$task->[1],task=>$task->[2]};
+      } else {
+        $row = $apps{"app:".$name} ||= {name=>substr($name,0,64)};
+      }
+      $row->{cpu} += $sample->[0];
+      $row->{mem} += $sample->[1];
+    }
+    my @rows=values %apps;
+    my @top;
+    for my $key (qw(cpu mem cpu)) {
+      my ($row)=sort { $b->{$key}<=>$a->{$key} || $a->{name} cmp $b->{name} } @rows;
+      last unless $row;
+      push @top, $row;
+      @rows=grep { $_ != $row } @rows;
+    }
+    my @other=sort { $b->{cpu}<=>$a->{cpu} } grep { $_->{task} } @rows;
+    splice(@other,8) if @other>8;
+    print encode_json(\@top), "\n", encode_json(\@other);
+  ' "$THREADS" 3<<<"$TASKS"
 }
 memory_used() {   # like Activity Monitor's "Memory Used": app (active) + wired + compressed
   vm_stat | awk '
@@ -158,7 +201,12 @@ while true; do
   if [ -n "$PY3" ] && [ $((AI_N++ % 5)) -eq 0 ]; then AI="$("$PY3" -I -c "$AI_PY" 2>/dev/null)"; fi
   # Exit with the desktop app that started us (if any).
   if [ -n "$PARENT_PID" ] && ! kill -0 "$PARENT_PID" 2>/dev/null; then exit 0; fi
-  CPU="$(cpu_usage)"   # takes ~1s
+  TASKS=""
+  if [ -n "$PY3" ]; then TASKS="$("$PY3" -I "$DIR/taskmap.py" 2>/dev/null)"; fi
+  SAMPLE="$(activity)"
+  CPU="$(num "$(printf '%s' "$SAMPLE" | head -1)")"
+  APPS="$(printf '%s' "$SAMPLE" | sed -n '2p')"
+  OTHER="$(printf '%s' "$SAMPLE" | sed -n '3p')"
   T="$(now)"; CUR_NET="$(read_net)"; CUR_DISK="$(read_disk)"
   set -- $PREV_NET $CUR_NET $PREV_DISK $CUR_DISK
   RATES="$(awk -v s="$(awk -v a="$PREV_T" -v b="$T" 'BEGIN { d = b - a; print (d > 0 ? d : 1) }')" \
@@ -171,7 +219,7 @@ while true; do
   [ -n "$SMCTEMP" ] && CPU_TEMP="$(num "$("$SMCTEMP" -c 2>/dev/null | head -1)")"
   UPTIME=$(( $(date +%s) - ${BOOT:-$(date +%s)} ))
 
-  BODY="{\"id\":\"$(esc "${DEVICE_ID:-$ID}")\",\"hostname\":\"$(esc "$HOST")\",\"platform\":\"macos\",\"appVersion\":\"$(esc "${DM_APP_VERSION:-}")\",\"os\":\"$(esc "$OS")\",\"formFactor\":\"$FORM\",\"uptime\":$UPTIME,\"cpu\":{\"name\":\"$(esc "$CPU_NAME")\",\"threads\":$(num "$THREADS"),\"clockMHz\":null,\"temp\":$CPU_TEMP,\"usage\":$CPU,\"cores\":[]},\"memory\":{\"total\":$MEM_TOTAL,\"used\":$(memory_used)},\"gpus\":[$(gpus_json)],\"disks\":[$(disks_json)],$RATES,\"ai\":${AI:-null}}"
+  BODY="{\"id\":\"$(esc "${DEVICE_ID:-$ID}")\",\"hostname\":\"$(esc "$HOST")\",\"platform\":\"macos\",\"appVersion\":\"$(esc "${DM_APP_VERSION:-}")\",\"os\":\"$(esc "$OS")\",\"formFactor\":\"$FORM\",\"uptime\":$UPTIME,\"cpu\":{\"name\":\"$(esc "$CPU_NAME")\",\"threads\":$(num "$THREADS"),\"clockMHz\":null,\"temp\":$CPU_TEMP,\"usage\":$CPU,\"cores\":[]},\"memory\":{\"total\":$MEM_TOTAL,\"used\":$(memory_used)},\"gpus\":[$(gpus_json)],\"disks\":[$(disks_json)],$RATES,\"otherTasks\":${OTHER:-null},\"apps\":${APPS:-null},\"ai\":${AI:-null}}"
   if [ "$DM_REPORT_PIPE" = 1 ]; then
     printf '%s\n' "$BODY"
   else

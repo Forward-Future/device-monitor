@@ -55,6 +55,12 @@ devs.forEach((d, i) => {
   fs.writeFileSync(path.join(dir, 'history', d.id + '.ndjson'), lines.join('\n') + '\n');
 });
 
+const apps = [
+  [['Cyberpunk 2077', 0.64, 0.97, 12], ['Discord', 0.13, 0.02, 1.2], ['Chrome', 0.09, 0.01, 5.4]],
+  [['ComfyUI', 0.56, 0.91, 62], ['Ollama', 0.28, 0.08, 21], ['T3', 0.06, null, 2.3, 'Test inference']],
+  [['Final Cut Pro', 0.61, null, 9.4], ['Safari', 0.19, null, 5.8], ['Codex', 0.08, null, 1.7, 'Run export tests']],
+  [['Plex', 0.54, null, 1.2], ['postgres', 0.17, null, 3.2], ['Claude Code', 0.12, null, 0.14, 'Index media']],
+];
 function report(d, i) {
   const t = Date.now(), s = sample(d, t, i);
   return { id: d.id, hostname: d.name, platform: d.platform, os: d.os, uptime: d.uptime + (t - now) / 1000, formFactor: d.formFactor,
@@ -67,6 +73,7 @@ function report(d, i) {
     disks: d.disks, net: { rx: 2e5 + Math.random() * 1.5e6, tx: 5e4 + Math.random() * 3e5 }, diskIO: { read: Math.random() * 2e7, write: Math.random() * 1e7 },
     temps: (d.temps || []).map(([name, v]) => ({ name, parent: 'Motherboard', value: v + Math.random() * 2 })),
     fans: (d.fans || []).map(([name, rpm]) => ({ name, rpm: rpm + Math.random() * 30 })),
+    apps: apps[i].map(([name, cpu, gpu, gb, task]) => ({ name, task, cpu: cpu*s.cpu, gpu: gpu == null ? null : gpu*s.gpu, mem: gb*1024**3 })),
     ai: d.ai, features: ['procs', 'actions'], actions: ['sleep', 'restart', 'shutdown'] };
 }
 
@@ -131,7 +138,7 @@ const browsers = [
   await go('');
   await evaluate(`localStorage.setItem('range', '1h'); localStorage.setItem('hvRange', '24h')`);
   await go('', 5000);
-  await resize(580);   // just the row of cards
+  await resize(430);   // just the row of cards
   await shot('dashboard');
   // One card with Details open: sensors and the AI models loaded on the GPU.
   await resize(1800);

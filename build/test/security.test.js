@@ -676,3 +676,20 @@ test('Tailscale same-account pairing and agent install verify peer identity and 
   await assert.rejects(transport.pairWithTailscale('https://example.com'),/Tailscale HTTPS/);
   await assert.rejects(transport.pairWithTailscale('http://hub.tail.ts.net:7777'),/Tailscale HTTPS/);
 });
+
+test('live app summaries are bounded and exclude process arguments and paths', () => {
+  const { normalizeReport } = require('../../security');
+  const app = { name: 'Editor', cpu: 123, gpu: null, mem: 1024, cmd: 'private', path: '/private', pid: 19 };
+  assert.deepEqual(normalizeReport({}).apps, []);
+  assert.deepEqual(normalizeReport({apps: [app, null, {name: ''}]}).apps,
+    [{name: 'Editor', cpu: 100, gpu: null, mem: 1024}]);
+  assert.equal(normalizeReport({apps: Array(10).fill(app)}).apps.length, 3);
+});
+
+test('extra tasks accept only known providers and strip session metadata', () => {
+  const { normalizeReport } = require('../../security');
+  const task = {name:'Codex',task:'Compile',cpu:2,mem:45,sessionId:'private',args:'private'};
+  const {otherTasks} = normalizeReport({otherTasks:[{...task,name:'Unknown'},task]});
+  assert.deepEqual(otherTasks,[{name:'Codex',task:'Compile',cpu:2,mem:45,gpu:null}]);
+  assert.equal(normalizeReport({otherTasks:Array(12).fill(task)}).otherTasks.length,8);
+});
