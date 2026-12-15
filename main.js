@@ -10,6 +10,7 @@ const { fileURLToPath } = require('url');
 const { startHub } = require('./server');
 const sec = require('./security');
 const transport = require('./transport');
+const tailscale = require('./tailscale');
 const { validKey } = require('./access');
 const { Readable } = require('node:stream');
 protocol.registerSchemesAsPrivileged([{ scheme: 'dmapp', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -124,12 +125,33 @@ async function stopServices() {
   clientTrust?.close(); clientTrust = null;
   agent?.stop(); hub?.close(); agent = hub = null;
 }
+async function ensureTailscaleHub() {
+  if (!hub || settings.mode !== 'host' || tlsOrigin || hub.isTailscaleDisabled?.()) return;
+  try {
+    const st = await tailscale.status(hub.port, { fresh: true });
+    if (st?.installed && st.running && !st.httpsUrl) {
+      await tailscale.setHttps(hub.port, true);
+    }
+    await hub.refreshRemote?.();
+    buildTrayMenu();
+  } catch {}
+}
 async function startServices() {
   await stopServices();
   if (settings.mode === 'host') {
     const fixture = !!TEST.DM_USER_DATA && TEST.DM_FIXTURE_HUB === '1';
-    hub = await startHub({ port:fixture ? 0 : PORT, fixture, dataDir:path.join(app.getPath('userData'),'hub'), rootDir:__dirname });
-    if (!fixture) agent = startAgent({ hub:'http://127.0.0.1:' + hub.port, token:hub.agentToken, scriptDir:AGENT_DIR, appVersion:app.getVersion() });
+    const testRemote = fixture && TEST.DM_TEST_REMOTE ? JSON.parse(TEST.DM_TEST_REMOTE) : null;
+    const tailscaleApi = testRemote ? {
+      status: async () => testRemote,
+      setHttps: async (_p, on) => ({ ok: true, status: { ...testRemote, httpsUrl: on ? testRemote.httpsUrl : null } }),
+      verifyPeer: async () => null,
+      publicCertificate: async () => null,
+    } : undefined;
+    hub = await startHub({ port: fixture ? 0 : PORT, fixture, dataDir: path.join(app.getPath('userData'), 'hub'), rootDir: __dirname, tailscaleApi });
+    if (!fixture) {
+      agent = startAgent({ hub: 'http://127.0.0.1:' + hub.port, token: hub.agentToken, scriptDir: AGENT_DIR, appVersion: app.getVersion() });
+      ensureTailscaleHub();
+    }
   } else if (settings.mode === 'client' && settings.enrollment) {
     const {hubUrl, enrollment} = settings;
     clientTrust = transport.desktopTrust(hubUrl, enrollment, () => {
@@ -332,7 +354,12 @@ function handle(channel, fn, { localOnly = false } = {}) {
 }
 async function changeSetup() { await stopServices(); settings.mode = null; delete settings.enrollment; delete settings.hubUrl; saveSettings(); buildTrayMenu(); loadMain(); }
 
-handle('dm:setup', async (_e, { mode, hubUrl } = {}) => {
+handle('dm:discover-tailscale', async () => {
+  if (TEST.DM_TEST_TS_HUBS) return JSON.parse(TEST.DM_TEST_TS_HUBS);
+  return tailscale.discoverHubs(PORT);
+}, { localOnly: true });
+
+handle('dm:setup', async (_e, { mode, hubUrl, method } = {}) => {
   try {
     if (mode === 'host') {
       settings = { ...settings, mode: 'host', hubUrl: null }; delete settings.enrollment;
@@ -340,13 +367,17 @@ handle('dm:setup', async (_e, { mode, hubUrl } = {}) => {
       try { await startServices(); } catch (e) {
         settings.mode = null;
         if (e.code === 'EADDRINUSE') {
-          return { ok:false, error:'The local hub port is in use. Close the other hub before starting Host mode.' };
+          return { ok: false, error: 'The local hub port is in use. Close the other hub before starting Host mode.' };
         }
         throw e;
       }
+      await Promise.race([ensureTailscaleHub(), new Promise(r => setTimeout(r, 4000))]);
     } else {
-      const { base, enrollment } = await transport.pairWithHub(hubUrl);
-      settings = { ...settings, mode:'client', hubUrl:base, enrollment };
+      const raw = String(hubUrl || '').trim();
+      const bareOrigin = transport.origin(raw);
+      const useTailscale = method === 'tailscale' || (!method && bareOrigin && /\.ts\.net$/i.test(new URL(bareOrigin).hostname));
+      const { base, enrollment } = useTailscale ? await transport.pairWithTailscale(raw) : await transport.pairWithHub(raw);
+      settings = { ...settings, mode: 'client', hubUrl: base, enrollment };
       await startServices();
     }
     saveSettings();
@@ -360,7 +391,9 @@ handle('dm:setup', async (_e, { mode, hubUrl } = {}) => {
 }, { localOnly: true });
 handle('dm:retry', () => loadMain(), { localOnly: true });
 handle('dm:change-setup', async () => { if (await confirmNative('Disconnect this computer and change setup?')) await changeSetup(); });
-handle('dm:settings', () => ({
+handle('dm:settings', () => {
+  buildTrayMenu();
+  return {
   mode: settings.mode, hubUrl: settings.hubUrl, shareUrl: settings.mode ? shareUrl() : null,
   version: app.getVersion(), platform: process.platform,
   startup: startupEnabled(), canSetStartup: app.isPackaged,
@@ -369,7 +402,8 @@ handle('dm:settings', () => ({
   update: updater ? updater.status : { state: 'unavailable' },
   autoUpdate: settings.autoUpdate !== false,
   canAutoUpdate: app.isPackaged && IS_WIN && !!UPDATE_KEY,
-}));
+  };
+});
 handle('dm:check-updates', async () => (updater ? updater.check() : { state: 'unavailable' }));
 handle('dm:set-auto-update', async (_e, on) => { if (!on && !await confirmNative('Turn off automatic updates on this computer?')) return settings.autoUpdate !== false; settings.autoUpdate = !!on; saveSettings(); if (on) updater?.check(); return settings.autoUpdate; });
 handle('dm:install-update', async () => {

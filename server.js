@@ -51,7 +51,8 @@ function lanAddresses() {
 }
 
 // Starts the hub. Resolves with { port, token, close } once listening.
-function startHub({ port = 7777, dataDir, rootDir = __dirname, assetDir = rootDir, fixture = false, headlessInvites = false, publicUrl = fixture ? null : process.env.DM_HTTPS_ORIGIN, tlsOptions, proxyCertFile = fixture ? null : process.env.DM_TLS_PROXY_CERT } = {}) {
+function startHub({ port = 7777, dataDir, rootDir = __dirname, assetDir = rootDir, fixture = false, headlessInvites = false, publicUrl = fixture ? null : process.env.DM_HTTPS_ORIGIN, tlsOptions, proxyCertFile = fixture ? null : process.env.DM_TLS_PROXY_CERT, tailscaleApi } = {}) {
+const tsApi = tailscaleApi !== undefined ? tailscaleApi : (fixture ? null : tailscale);
 let PORT = port;
 const configuredOrigin = transport.origin(publicUrl);
 if (publicUrl && !configuredOrigin) throw new Error('DM_HTTPS_ORIGIN must be a bare HTTPS origin');
@@ -287,8 +288,8 @@ async function servedTlsPin(req, dest) {
   if (proxyCertFile) {
     const stat = await fs.promises.stat(proxyCertFile);
     if (stat.isFile() && stat.size <= 65536) pem = await fs.promises.readFile(proxyCertFile);
-  } else if (!fixture && transport.origin(remote.httpsUrl) === dest && remote.dnsName?.toLowerCase() === host) {
-    pem = await tailscale.publicCertificate(host);
+  } else if (tsApi && transport.origin(remote.httpsUrl) === dest && remote.dnsName?.toLowerCase() === host) {
+    pem = await tsApi.publicCertificate(host);
   }
   if (!pem) return null;
   const cert = new crypto.X509Certificate(pem), now = Date.now();
@@ -371,11 +372,20 @@ function handleReport(raw, signingKey) {
 
 // ---- Remote access (Tailscale) -----------------------------------------------------
 let remote = { installed: false };
-const refreshRemote = () => fixture ? Promise.resolve() : tailscale.status(PORT).then(s => { remote = s; }, () => {});
-refreshRemote();
+const refreshRemote = () => !tsApi ? Promise.resolve(remote) : tsApi.status(PORT).then(s => (remote = s), () => remote);
 const remoteTimer = setInterval(refreshRemote, 60e3);
 function preferredHubUrl() {
   return publicOrigin() || localOrigin();
+}
+async function tailscaleRequestPeer(req, routeOrigin) {
+  if (!tsApi || configuredOrigin || proxyCertFile || req.socket.encrypted) return null;
+  if (!remote.httpsUrl || routeOrigin !== transport.origin(remote.httpsUrl)) return null;
+  if (!LOOPBACK.has(req.socket.remoteAddress) || req.headers['x-forwarded-proto'] !== 'https') return null;
+  const fwd = String(req.headers['x-forwarded-for'] || '').trim();
+  if (!fwd || fwd.includes(',')) return null;
+  const login = String(req.headers['tailscale-user-login'] || '').trim();
+  if (!login) return null;
+  return tsApi.verifyPeer(fwd, login, PORT);
 }
 
 // ---- Alerts ---------------------------------------------------------------------------
@@ -496,6 +506,16 @@ const handler = async (req, res) => {
       if (!member) return send(res, 403, { error: 'Invitation is invalid, expired or already used.' });
       return send(res, 200, member);
     }
+    if (req.method === 'POST' && p === '/api/pair/tailscale') {
+      if (!routeOrigin.startsWith('https:')) return send(res, 403, { error: 'HTTPS required' });
+      if (config.tailscaleAutoJoin === false) return send(res, 403, { error: 'Tailscale auto-connect is turned off on this hub.' });
+      const peer = await tailscaleRequestPeer(req, routeOrigin);
+      if (!peer) return send(res, 403, { error: 'Tailscale same-account verification failed. Use a desktop invitation instead.' });
+      const id = 'ts-' + peer.nodeId;
+      if (!sec.isValidId(id)) return send(res, 403, { error: 'Invalid Tailscale device identity.' });
+      const member = access.enrollDirect('desktop', id);
+      return send(res, 200, member);
+    }
     if (req.method === 'POST' && p === '/api/invites') {
       if (!isDashboard(who)) return send(res, 401, { error: 'Sign in on the hub first.' });
       const b = await readBody(req);
@@ -545,8 +565,22 @@ const handler = async (req, res) => {
       return;
     }
     if (req.method === 'GET' && p === '/api/info') {
-      if (!isDashboard(who)) return send(res, 200, { app: 'device-monitor', locked: true });
-      return send(res, 200, { app: 'device-monitor', hostname: os.hostname(), port: PORT, canEnroll:['root','operator'].includes(who.role), canShare:who.role !== 'browser', origin: publicOrigin(), localOrigin: directLocal(req) ? localOrigin() : null });
+      if (!isDashboard(who)) {
+        if (config.tailscaleAutoJoin !== false) {
+          const peer = await tailscaleRequestPeer(req, routeOrigin).catch(() => null);
+          if (peer) return send(res, 200, { app: 'device-monitor', locked: true, tailscaleAutoJoin: true, hostname: os.hostname() });
+        }
+        return send(res, 200, { app: 'device-monitor', locked: true });
+      }
+      return send(res, 200, {
+        app: 'device-monitor', hostname: os.hostname(), port: PORT,
+        canEnroll: ['root', 'operator'].includes(who.role),
+        canShare: who.role !== 'browser',
+        origin: publicOrigin(),
+        localOrigin: directLocal(req) ? localOrigin() : null,
+        tailscaleOrigin: transport.origin(remote.httpsUrl),
+        tailscaleAutoJoin: config.tailscaleAutoJoin !== false,
+      });
     }
     if (req.method === 'POST' && p === '/api/report') {
       if (!who || !['local-agent', 'agent'].includes(who.role)) return send(res, 401, { error: 'Re-enroll this agent to obtain a device credential.' });
@@ -562,7 +596,13 @@ const handler = async (req, res) => {
     }
     if (req.method === 'GET' && (p === '/install.ps1' || p === '/install.sh')) {
       if (!routeOrigin.startsWith('https:')) return send(res, 403, 'Agent installation requires HTTPS.', 'text/plain');
-      const member = access.redeem(bearer(req), 'agent', routeOrigin);
+      const key = bearer(req);
+      let member = key ? access.redeem(key, 'agent', routeOrigin) : null;
+      if (!member && !key && config.tailscaleAutoJoin !== false) {
+        const peer = await tailscaleRequestPeer(req, routeOrigin);
+        const id = peer ? 'ts-' + peer.nodeId : null;
+        if (id && sec.isValidId(id)) member = access.enrollDirect('agent', id);
+      }
       if (!member) return send(res, 403, 'Invalid or expired agent invitation.', 'text/plain');
       const sha256 = f => crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'agent', f))).digest('hex');
       return send(res, 200, template(path.basename(p), {
@@ -610,16 +650,42 @@ const handler = async (req, res) => {
     if (req.method === 'POST' && p === '/api/alerts/test') return send(res, 200, await alerts.test());
     if (req.method === 'DELETE' && p === '/api/alerts/log') { alerts.events = []; writeJson(path.join(DATA_DIR, 'alerts-log.json'), [], 0); return send(res, 200, { ok: true }); }
     if (req.method === 'GET' && p === '/api/remote') {
-      if (!fixture) remote = await tailscale.status(PORT, { fresh: url.searchParams.has('fresh') });
-      return send(res, 200, { ...remote, port: PORT, canConfigure: !fixture && isLoopback(req) && ['root','operator'].includes(who.role), platform: process.platform });
+      if (tsApi) remote = await tsApi.status(PORT, { fresh: url.searchParams.has('fresh') });
+      const peers = (remote.peers || []).map(peer => {
+        const shortDns = (peer.dnsName || '').split('.')[0].toLowerCase();
+        const reg = registry['ts-' + peer.id] || Object.values(registry).find(r => {
+          const h = String(r.hostname || '').toLowerCase().replace(/\.local$/, '');
+          return h && (h === String(peer.name || '').toLowerCase() || (shortDns && h === shortDns));
+        });
+        const connected = !!(reg && Date.now() - (reg.lastSeen || 0) < OFFLINE_MS);
+        return { id: peer.id, name: peer.name, dnsName: peer.dnsName, os: peer.os, online: peer.online, enrolled: !!reg, connected };
+      });
+      return send(res, 200, {
+        ...remote, peers, port: PORT,
+        autoJoin: config.tailscaleAutoJoin !== false,
+        canConfigure: !!tsApi && isLoopback(req) && ['root', 'operator'].includes(who.role),
+        platform: process.platform,
+      });
     }
     if (req.method === 'POST' && p === '/api/remote/https') {
       // Changes this PC's Tailscale setup, so only the hub PC itself may do it.
-      if (fixture || !isLoopback(req) || !['root','operator'].includes(who.role)) return send(res, 403, { error: 'Turn this on from the Device Monitor app on the hub PC.' });
+      if (!tsApi || !isLoopback(req) || !['root', 'operator'].includes(who.role)) return send(res, 403, { error: 'Turn this on from the Device Monitor app on the hub PC.' });
       const body = await readBody(req);
-      const r = await tailscale.setHttps(PORT, body.enable !== false);
+      const enable = body.enable !== false;
+      const r = await tsApi.setHttps(PORT, enable);
       remote = r.status || remote;
-      return send(res, 200, r);
+      if (r.ok) {
+        config.tailscaleDisabled = !enable;
+        writeJson(CONFIG_FILE, config);
+      }
+      return send(res, 200, { ...r, autoJoin: config.tailscaleAutoJoin !== false });
+    }
+    if (req.method === 'POST' && p === '/api/remote/autojoin') {
+      if (!tsApi || !isLoopback(req) || !['root', 'operator'].includes(who.role)) return send(res, 403, { error: 'Change this setting from the Device Monitor app on the hub PC.' });
+      const body = await readBody(req);
+      config.tailscaleAutoJoin = body.enable !== false;
+      writeJson(CONFIG_FILE, config);
+      return send(res, 200, { ok: true, autoJoin: config.tailscaleAutoJoin !== false });
     }
     if (req.method === 'PUT' && p === '/api/order') {
       const body = await readBody(req);
@@ -713,8 +779,16 @@ return (async () => {
     PORT = server.address().port;
     if (secureServer) await listen(secureServer, Number(new URL(configuredOrigin).port) || 443, fixture ? '127.0.0.1' : '::');
     if (headlessInvites) access.openOperatorMailbox(PORT);
-    return { port: PORT, localKey: access.config.localKey, agentToken: access.localAgent, publicOrigin, addresses: lanAddresses(), close,
-      ...(fixture ? { seedReport: b => handleReport(b, access.localAgent), browserLink: () => localOrigin() + '/unlock#join=' + access.issue('browser', localOrigin()) } : {}) };
+    if (tsApi) {
+      if (tailscaleApi) await refreshRemote();
+      else refreshRemote();
+    }
+    return {
+      port: PORT, localKey: access.config.localKey, agentToken: access.localAgent,
+      publicOrigin, refreshRemote, isTailscaleDisabled: () => config.tailscaleDisabled === true,
+      addresses: lanAddresses(), close,
+      ...(fixture ? { seedReport: b => handleReport(b, access.localAgent), browserLink: () => localOrigin() + '/unlock#join=' + access.issue('browser', localOrigin()) } : {}),
+    };
   } catch (e) { close(); throw e; }
 })();
 }

@@ -143,4 +143,16 @@ async function pairWithHub(link) {
   return { base:u.origin, enrollment:{ client:json.client, agent:json.agent, id:json.id, pin:probe.pin } };
 }
 
-module.exports = { origin, isLoopHost, publicKeyPin, pairWithHub, desktopTrust, hubRequest, hubJson, readBytes };
+async function pairWithTailscale(hubUrl) {
+  const base = origin(String(hubUrl || '').trim());
+  if (!base || !/\.ts\.net$/i.test(new URL(base).hostname)) {
+    throw new Error('Choose a verified Tailscale HTTPS hub address (*.ts.net).');
+  }
+  const probe = await hubJson(base, '/api/info');
+  if (!probe.pin || probe.json.app !== 'device-monitor') throw new Error('The address is not a verified Device Monitor hub.');
+  const { json } = await hubJson(base, '/api/pair/tailscale', { method: 'POST', pin: probe.pin });
+  if (!validKey(json.client) || !validKey(json.agent) || !isValidId(json.id)) throw new Error('Invalid enrollment response.');
+  return { base, enrollment: { client: json.client, agent: json.agent, id: json.id, pin: probe.pin } };
+}
+
+module.exports = { origin, isLoopHost, publicKeyPin, pairWithHub, pairWithTailscale, desktopTrust, hubRequest, hubJson, readBytes };

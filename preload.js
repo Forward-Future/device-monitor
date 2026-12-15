@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('deviceMonitorApp', {
   setup: opts => ipcRenderer.invoke('dm:setup', opts),
+  discoverTailscale: () => ipcRenderer.invoke('dm:discover-tailscale'),
   retry: () => ipcRenderer.invoke('dm:retry'),
   changeSetup: () => ipcRenderer.invoke('dm:change-setup'),
   getSettings: () => ipcRenderer.invoke('dm:settings'),

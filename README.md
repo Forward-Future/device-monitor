@@ -10,8 +10,8 @@ Run **`dist\Device Monitor Setup <version>.exe`** on Windows (or download it fro
 
 On first launch, pick a role:
 
-- **Host the dashboard here** on your main PC. It runs the hub, monitors itself, and serves the dashboard to other devices. Direct HTTPS hosting on Windows can request permission for its configured TLS port.
-- **Connect to a hub** on every other PC. On the host, open **+ → Desktop app** and copy its ten-minute invitation. Paste the entire invitation into Connect. That PC can then report and view the dashboard.
+- **Host the dashboard here** on your main computer. It runs the hub, monitors itself, automatically enables Tailscale HTTPS when Tailscale is signed in (picking a free HTTPS port if another service already uses port 443), and serves the dashboard to other devices. Direct HTTPS hosting on Windows can request permission for its configured TLS port.
+- **Connect to a hub** on every other computer. If both computers are signed in to the same Tailscale account, the hub appears automatically in Setup with a one-click **Connect** button. Otherwise, on the host open **+ → Desktop app** and copy its ten-minute invitation into Connect. That computer can then report and view the dashboard.
 
 The app starts when you sign in and opens its window (Windows can take up to a minute after sign-in to start it). Closing the window keeps it monitoring in the system tray. The **⚙ Settings** button (top-right of the app window) lets you:
 

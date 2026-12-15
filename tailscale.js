@@ -1,10 +1,14 @@
 // Remote access through Tailscale (https://tailscale.com): a private network between your own
 // devices, so the dashboard works away from home without opening anything to the internet.
-// The hub only reads Tailscale's status and, when asked from the hub PC itself, turns on
-// `tailscale serve` (an HTTPS address on your tailnet that forwards to the hub).
+// The hub reads Tailscale's status, verifies same-account peers through the local Tailscale
+// daemon, and turns on `tailscale serve` (an HTTPS address on your tailnet that forwards to the hub)
+// without overwriting another service already using port 443.
 const { execFile } = require('child_process');
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
+const { safeEqual } = require('./security');
+const transport = require('./transport');
 
 // [path, extra args]. Besides the normal installs, a Windows PC can run Tailscale in user mode
 // (no admin rights) from %LOCALAPPDATA%\dm-tailscale, listening on its own pipe.
@@ -26,6 +30,83 @@ function run(args, timeout = 8000) {
     (e, out, err) => resolve({ ok: !e, out: String(out || ''), err: String(err || (e && e.message) || '') })));
 }
 
+function isTailscaleIp(ip) {
+  const s = String(ip || '').trim().toLowerCase();
+  if (net.isIPv4(s)) {
+    const [a, b] = s.split('.').map(Number);
+    return a === 100 && b >= 64 && b <= 127;
+  }
+  return net.isIPv6(s) && /^fd7a:115c:a1e0:/i.test(s);
+}
+
+function cleanDns(name) {
+  const s = String(name || '').trim().replace(/\.$/, '').toLowerCase();
+  return /^[a-z0-9][a-z0-9.-]*\.ts\.net$/i.test(s) ? s : null;
+}
+
+function nodeExpired(node) {
+  if (!node) return true;
+  if (node.Expired) return true;
+  if (node.KeyExpiry && node.KeyExpiry !== '0001-01-01T00:00:00Z') {
+    const exp = Date.parse(node.KeyExpiry);
+    if (Number.isFinite(exp) && exp <= Date.now()) return true;
+  }
+  return false;
+}
+
+function parsePeers(j) {
+  const self = j?.Self || {};
+  const selfUserId = Number.isInteger(self.UserID) && self.UserID > 0 ? self.UserID : null;
+  const selfTagged = Array.isArray(self.Tags) && self.Tags.length > 0;
+  const users = j?.User && typeof j.User === 'object' ? j.User : {};
+  const account = selfUserId && users[String(selfUserId)]?.LoginName ? String(users[String(selfUserId)].LoginName) : null;
+  const peers = [];
+  if (j?.BackendState === 'Running' && selfUserId && !selfTagged) {
+    for (const p of Object.values(j.Peer || {})) {
+      if (!p || typeof p !== 'object') continue;
+      if (p.ID && self.ID && p.ID === self.ID) continue;
+      if (p.UserID !== selfUserId) continue;
+      if (Array.isArray(p.Tags) && p.Tags.length > 0) continue;
+      if (p.ShareeNode || p.AltSharerUserID || nodeExpired(p)) continue;
+      const dnsName = cleanDns(p.DNSName);
+      const ips = Array.isArray(p.TailscaleIPs) ? p.TailscaleIPs.map(String).filter(isTailscaleIp) : [];
+      const ip = ips.find(a => net.isIPv4(a)) || ips[0] || null;
+      const name = String(p.HostName || (dnsName ? dnsName.split('.')[0] : '') || ip || '').trim();
+      peers.push({
+        id: String(p.ID || ''),
+        name,
+        dnsName,
+        os: String(p.OS || '').toLowerCase() || null,
+        ip,
+        ips,
+        online: p.Online === true,
+        lastSeen: p.LastSeen && p.LastSeen !== '0001-01-01T00:00:00Z' ? p.LastSeen : null,
+      });
+    }
+    peers.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  }
+  return { selfUserId, selfTagged, account, peers };
+}
+
+function inspectServe(serveJson, port, dnsName) {
+  let httpsUrl = null, httpsPort = null;
+  const usedHttpsPorts = new Set();
+  const proxyRe = new RegExp(`^(https?://)?(127\\.0\\.0\\.1|localhost):${port}/?$`);
+  for (const [hostPort, site] of Object.entries(serveJson?.Web || {})) {
+    const match = /^(.*):(\d+)$/.exec(hostPort);
+    const host = (match ? match[1] : hostPort).toLowerCase();
+    const pNum = match ? Number(match[2]) : 443;
+    const proxies = Object.values(site?.Handlers || {}).map(h => h?.Proxy || '');
+    if (proxies.some(p => proxyRe.test(p))) {
+      httpsUrl = 'https://' + hostPort.replace(/:443$/, '');
+      httpsPort = pNum;
+    } else if (!dnsName || host === dnsName.toLowerCase()) {
+      usedHttpsPorts.add(pNum);
+    }
+  }
+  return { httpsUrl, httpsPort, port443Occupied: usedHttpsPorts.has(443), usedHttpsPorts: [...usedHttpsPorts] };
+}
+
 // Export only the public certificate of the locally configured Serve site.
 // Concurrent proofs share the command. Fail temporarily during the cooldown
 // rather than attesting a cached key after another rotation.
@@ -38,7 +119,7 @@ function publicCertificate(host) {
   const pending = run(['cert', '--cert-file=-', host], 5000)
     .then(r => r.ok && r.out.length <= 65536 ? r.out : null)
     .finally(() => { certLookup = null; });
-  certLookup = {host, pending};
+  certLookup = { host, pending };
   return pending;
 }
 
@@ -66,28 +147,31 @@ async function readStatus(port) {
   const running = j.BackendState === 'Running';
   const ip = (self.TailscaleIPs || []).find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a)) || null;
   const dnsName = String(self.DNSName || '').replace(/\.$/, '') || null;
-  let httpsUrl = null;
+  const { selfUserId, selfTagged, account, peers } = parsePeers(j);
+  let serveInfo = { httpsUrl: null, httpsPort: null, port443Occupied: false, usedHttpsPorts: [] };
   if (running) {
     const s = await run(['serve', 'status', '--json']);
-    try {
-      for (const [hostPort, site] of Object.entries(JSON.parse(s.out).Web || {})) {
-        const proxies = Object.values(site.Handlers || {}).map(h => h.Proxy || '');
-        if (proxies.some(p => new RegExp(`^(https?://)?(127\\.0\\.0\\.1|localhost):${port}/?$`).test(p))) httpsUrl = 'https://' + hostPort.replace(/:443$/, '');
-      }
-    } catch {}
+    try { serveInfo = inspectServe(JSON.parse(s.out), port, dnsName); } catch {}
   }
-  const urls = running ? [httpsUrl, ip && `http://${ip}:${port}`, dnsName && `http://${dnsName}:${port}`].filter(Boolean) : [];
-  return { installed: true, running, state: j.BackendState || null, ip, dnsName, httpsUrl, urls, tailnet: j.CurrentTailnet?.Name || null };
+  const urls = running ? [serveInfo.httpsUrl, ip && `http://${ip}:${port}`, dnsName && `http://${dnsName}:${port}`].filter(Boolean) : [];
+  return {
+    installed: true, running, state: j.BackendState || null,
+    ip, dnsName, ...serveInfo, urls,
+    tailnet: j.CurrentTailnet?.Name || null,
+    account, selfId: self.ID || null, selfUserId, selfTagged,
+    peers,
+  };
 }
 
-// HTTPS on the tailnet: https://<machine>.<tailnet>.ts.net -> http://127.0.0.1:<port>.
+// HTTPS on the tailnet: https://<machine>.<tailnet>.ts.net (or :port if 443 is already used
+// by another service) -> http://127.0.0.1:<port>.
 // The first time, Tailscale may need HTTPS turned on for the tailnet; it prints a link for that.
 const mutations = new Map();
 function setHttps(port, on) {
   const previous = mutations.get(port);
   if (previous && (previous.pending || Date.now() - previous.finished < 5000)) {
     if (previous.on === on) return previous.pending || Promise.resolve(previous.result);
-    return Promise.resolve({ ok:false, error:'A Tailscale configuration change is already in progress or cooling down.' });
+    return Promise.resolve({ ok: false, error: 'A Tailscale configuration change is already in progress or cooling down.' });
   }
   const entry = { on };
   entry.pending = configureHttps(port, on).then(result => { entry.result = result; return result; })
@@ -95,8 +179,34 @@ function setHttps(port, on) {
   mutations.set(port, entry);
   return entry.pending;
 }
+
+function chooseServePort(port, prior) {
+  if (prior?.httpsPort) return prior.httpsPort;
+  if (!prior?.port443Occupied) return 443;
+  const used = new Set(prior.usedHttpsPorts || []);
+  for (const candidate of [port, 8443, 7779, 7780, 10000]) {
+    if (Number.isInteger(candidate) && candidate >= 1 && candidate <= 65535 && !used.has(candidate)) return candidate;
+  }
+  return port;
+}
+
 async function configureHttps(port, on) {
-  const r = on ? await run(['serve', '--bg', `http://127.0.0.1:${port}`], 20e3) : await run(['serve', '--https=443', 'off'], 15e3);
+  const prior = statusCache.get(port)?.value || null;
+  let r;
+  if (on) {
+    const targetPort = chooseServePort(port, prior);
+    const args = targetPort === 443
+      ? ['serve', '--bg', `http://127.0.0.1:${port}`]
+      : ['serve', '--bg', `--https=${targetPort}`, `http://127.0.0.1:${port}`];
+    r = await run(args, 20e3);
+  } else if (prior?.httpsPort) {
+    r = await run(['serve', `--https=${prior.httpsPort}`, 'off'], 15e3);
+  } else if (prior?.port443Occupied) {
+    // Another service owns port 443 and Device Monitor isn't serving on any port.
+    return { ok: true, status: prior };
+  } else {
+    r = await run(['serve', '--https=443', 'off'], 15e3);
+  }
   await statusCache.get(port)?.pending;
   statusCache.delete(port);
   const text = (r.out + '\n' + r.err).trim();
@@ -106,22 +216,107 @@ async function configureHttps(port, on) {
   return { ok: true, status: st };
 }
 
-// Addresses where a hub might be, on this computer's online Tailscale peers (for apps that are
-// away from home and haven't learned the hub's Tailscale address yet).
-async function peerUrls(port = 7777) {
-  const r = await run(['status', '--json']);
-  let j = null;
-  try { j = JSON.parse(r.out); } catch { return []; }
-  if (j.BackendState !== 'Running') return [];
-  const out = [];
-  for (const p of Object.values(j.Peer || {})) {
-    if (!p.Online) continue;
-    const dns = String(p.DNSName || '').replace(/\.$/, '');
-    const ip = (p.TailscaleIPs || []).find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a));
-    if (dns) out.push(`https://${dns}`);
-    if (ip) out.push(`http://${ip}:${port}`);
+// Verify that an incoming tailscale-serve request belongs to an untagged, non-shared,
+// non-expired peer on the exact same Tailscale user account as this hub.
+const whoisCache = new Map();
+function lookupWhois(ip) {
+  const now = Date.now(), prior = whoisCache.get(ip);
+  if (prior?.pending) return prior.pending;
+  if (prior && now - prior.at < 5000) return Promise.resolve(prior.value);
+  if (whoisCache.size >= 64) {
+    for (const [k, v] of whoisCache) if (!v.pending && now - v.at >= 5000) whoisCache.delete(k);
   }
-  return out.slice(0, 40);
+  const entry = prior || {};
+  entry.pending = run(['whois', '--json', ip], 5000).then(r => {
+    if (!r.ok) return null;
+    try { return JSON.parse(r.out); } catch { return null; }
+  }).then(value => {
+    entry.value = value; entry.at = Date.now(); return value;
+  }).finally(() => { entry.pending = null; });
+  whoisCache.set(ip, entry);
+  return entry.pending;
 }
 
-module.exports = { status, setHttps, peerUrls, publicCertificate, installed: () => !!cli() };
+async function verifyPeer(ip, headerLogin, port = 7777) {
+  const cleanIp = String(ip || '').trim();
+  const login = String(headerLogin || '').trim();
+  if (!isTailscaleIp(cleanIp) || !login) return null;
+  const st = await status(port);
+  if (!st?.running || st.selfTagged || !st.selfUserId || !st.account) return null;
+  if (!safeEqual(login.toLowerCase(), st.account.toLowerCase())) return null;
+  const w = await lookupWhois(cleanIp);
+  const node = w?.Node, user = w?.UserProfile;
+  if (!node || !user) return null;
+  if (node.User !== st.selfUserId || user.ID !== st.selfUserId) return null;
+  if (!user.LoginName || !safeEqual(String(user.LoginName).toLowerCase(), st.account.toLowerCase())) return null;
+  if (Array.isArray(node.Tags) && node.Tags.length > 0) return null;
+  if (nodeExpired(node)) return null;
+  const stableId = String(node.StableID || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,55}$/.test(stableId)) return null;
+  // Require the peer to match an untagged, non-shared same-account node in status (or self for local testing).
+  const peerMatch = (st.peers || []).find(p => p.id === stableId && p.ips.includes(cleanIp));
+  if (!peerMatch && !(st.selfId && stableId === st.selfId)) return null;
+  return {
+    nodeId: stableId,
+    name: peerMatch?.name || String(node.ComputedName || '').trim() || cleanIp,
+    dnsName: cleanDns(node.Name) || peerMatch?.dnsName || null,
+    ip: cleanIp,
+    login: st.account,
+  };
+}
+
+// HTTPS addresses where a hub might be on this computer's online same-account Tailscale peers.
+async function peerUrls(port = 7777) {
+  const st = await status(port);
+  if (!st?.running) return [];
+  const out = [];
+  for (const p of (st.peers || []).slice(0, 32)) {
+    if (!p.online || !p.dnsName) continue;
+    out.push(`https://${p.dnsName}`, `https://${p.dnsName}:${port}`);
+  }
+  return out;
+}
+
+// Discover running Device Monitor hubs on online same-account Tailscale peers.
+// Only probes verified HTTPS *.ts.net origins; never sends credentials or tries cleartext HTTP.
+async function discoverHubs(port = 7777, { probe } = {}) {
+  const st = await status(port, { fresh: true });
+  if (!st?.installed) return { installed: false, running: false, hubs: [] };
+  if (!st.running) return { installed: true, running: false, state: st.state || null, hubs: [] };
+  if (st.selfTagged || !st.account) return { installed: true, running: true, account: st.account || null, tailnet: st.tailnet || null, hubs: [] };
+  const probeFn = probe || (base => transport.hubJson(base, '/api/info', { timeout: 3000 }));
+  const onlinePeers = (st.peers || []).filter(p => p.online && p.dnsName).slice(0, 32);
+  const found = await Promise.all(onlinePeers.map(async p => {
+    const candidates = [`https://${p.dnsName}`, `https://${p.dnsName}:${port}`];
+    const results = await Promise.all(candidates.map(async url => {
+      try {
+        const res = await probeFn(url);
+        if (res?.pin && res?.json?.app === 'device-monitor') {
+          return {
+            name: typeof res.json.hostname === 'string' && res.json.hostname.trim() ? res.json.hostname.trim() : p.name,
+            peerName: p.name,
+            url,
+            os: p.os,
+            autoJoin: res.json.tailscaleAutoJoin === true,
+          };
+        }
+      } catch {}
+      return null;
+    }));
+    return results.find(Boolean) || null;
+  }));
+  return {
+    installed: true,
+    running: true,
+    account: st.account,
+    tailnet: st.tailnet || null,
+    dnsName: st.dnsName || null,
+    hubs: found.filter(Boolean),
+  };
+}
+
+module.exports = {
+  status, setHttps, peerUrls, discoverHubs, verifyPeer, publicCertificate,
+  isTailscaleIp, inspectServe, chooseServePort,
+  installed: () => !!cli(),
+};

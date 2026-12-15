@@ -144,17 +144,21 @@ class Access {
       const token = secret(); this.sessions.set(digest(token), { until: Date.now() + SESSION_TTL, owner: item.owner, operator:item.operator === true });
       return { token };
     }
-    const { id } = item, rows = this.config.identities;
-    if (!Object.hasOwn(rows, id) && Object.keys(rows).length >= 250) throw new Error('Too many enrolled devices');
+    return this.enrollDirect(kind, item.id);
+  }
+  enrollDirect(kind, id) {
+    if (!['desktop', 'agent'].includes(kind) || (id != null && !isValidId(id))) throw new Error('Invalid enrollment');
+    const deviceId = id || crypto.randomUUID(), rows = this.config.identities;
+    if (!Object.hasOwn(rows, deviceId) && Object.keys(rows).length >= 250) throw new Error('Too many enrolled devices');
     const agent = secret(), client = kind === 'desktop' ? secret() : null;
-    const prior = Object.hasOwn(rows, id) ? rows[id] : null;
+    const prior = Object.hasOwn(rows, deviceId) ? rows[deviceId] : null;
     const row = { agent: digest(agent), ...(client ? { client: digest(client) } : {}) };
-    Object.defineProperty(rows, id, { value: row, configurable: true, enumerable: true, writable: true });
-    try { this.save(); } catch (e) { if (prior) rows[id] = prior; else delete rows[id]; throw e; }
+    Object.defineProperty(rows, deviceId, { value: row, configurable: true, enumerable: true, writable: true });
+    try { this.save(); } catch (e) { if (prior) rows[deviceId] = prior; else delete rows[deviceId]; throw e; }
     if (prior) this.unindexRow(prior);
-    this.revokeDerived(id);
-    this.indexRow(id, row);
-    return { id, agent, ...(client ? { client } : {}) };
+    this.revokeDerived(deviceId);
+    this.indexRow(deviceId, row);
+    return { id: deviceId, agent, ...(client ? { client } : {}) };
   }
   revoke(id) {
     const rows = this.config.identities, prior = Object.hasOwn(rows, id) && rows[id];

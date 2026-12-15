@@ -531,3 +531,148 @@ test('updater startup tolerates a locked prior installer and source builds offer
   const updater=new Updater({app:{getVersion:()=> '1.0.0'},hubUrl:()=> 'https://unused.invalid',dir,publicKeyPem:keys.publicKey.export({type:'spki',format:'pem'}),canInstall:()=>false,manualDownload:()=>false,log:()=>{}});
   assert.equal((await updater.check()).state,'source-release');assert.equal(updater.readyFile,undefined);
 });
+
+test('Tailscale serve never clobbers another service on port 443 and picks a free HTTPS port',async()=>{
+  const commands=[];
+  let servedOn7777=false;
+  const mod=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    commands.push(Array.from(args));
+    if(args[0]==='status'){
+      return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'nSelf1',UserID:42,DNSName:'studio.tail.ts.net.',TailscaleIPs:['100.64.0.1']},User:{'42':{LoginName:'me@example.com'}},Peer:{}}),''));
+    }
+    if(args[0]==='serve' && args[1]==='status'){
+      const web={'studio.tail.ts.net:443':{Handlers:{'/':{Proxy:'http://127.0.0.1:7788'}}}};
+      if(servedOn7777) web['studio.tail.ts.net:7777']={Handlers:{'/':{Proxy:'http://127.0.0.1:7777'}}};
+      return setImmediate(()=>cb(null,JSON.stringify({Web:web}),''));
+    }
+    if(args[0]==='serve' && args[1]==='--bg'){
+      if(args.includes('--https=7777')) servedOn7777=true;
+      return setImmediate(()=>cb(null,'',''));
+    }
+    if(args[0]==='serve' && args.includes('off')){
+      if(args.includes('--https=7777')) servedOn7777=false;
+      return setImmediate(()=>cb(null,'',''));
+    }
+    setImmediate(()=>cb(null,'',''));
+  }}},{process:{platform:'darwin',env:{}}});
+
+  const st0=await mod.status(7777,{fresh:true});
+  assert.equal(st0.httpsUrl,null);
+  assert.equal(st0.port443Occupied,true);
+  // Turning off while not serving must NOT touch port 443 owned by another service.
+  const off0=await mod.setHttps(7777,false);
+  assert.equal(off0.ok,true);
+  assert.ok(!commands.some(c=>c.includes('--https=443')));
+
+  const mod2=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    commands.push(Array.from(args));
+    if(args[0]==='status') return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'nSelf1',UserID:42,DNSName:'studio.tail.ts.net.',TailscaleIPs:['100.64.0.1']},User:{'42':{LoginName:'me@example.com'}},Peer:{}}),''));
+    if(args[0]==='serve' && args[1]==='status'){
+      const web={'studio.tail.ts.net:443':{Handlers:{'/':{Proxy:'http://127.0.0.1:7788'}}}};
+      if(servedOn7777) web['studio.tail.ts.net:7777']={Handlers:{'/':{Proxy:'http://127.0.0.1:7777'}}};
+      return setImmediate(()=>cb(null,JSON.stringify({Web:web}),''));
+    }
+    if(args[0]==='serve' && args[1]==='--bg'){
+      assert.ok(args.includes('--https=7777'),'must use dedicated HTTPS port when 443 is busy');
+      servedOn7777=true;
+      return setImmediate(()=>cb(null,'',''));
+    }
+    if(args[0]==='serve' && args.includes('off')){
+      assert.ok(args.includes('--https=7777'),'must only turn off its own HTTPS port');
+      servedOn7777=false;
+      return setImmediate(()=>cb(null,'',''));
+    }
+    setImmediate(()=>cb(null,'',''));
+  }}},{process:{platform:'darwin',env:{}}});
+  await mod2.status(7777,{fresh:true});
+  const on=await mod2.setHttps(7777,true);
+  assert.equal(on.ok,true);
+  assert.equal(on.status.httpsUrl,'https://studio.tail.ts.net:7777');
+  assert.equal(on.status.httpsPort,7777);
+});
+
+test('Tailscale peer verification and hub discovery enforce same-account untagged identity',async()=>{
+  const peers={
+    a:{ID:'nPeerGood',UserID:42,HostName:'Mac Studio',DNSName:'studio.tail.ts.net.',OS:'macOS',TailscaleIPs:['100.64.0.2'],Online:true},
+    b:{ID:'nPeerOther',UserID:99,HostName:'Friend PC',DNSName:'friend.tail.ts.net.',OS:'windows',TailscaleIPs:['100.64.0.3'],Online:true},
+    c:{ID:'nPeerTagged',UserID:42,HostName:'Tagged Box',DNSName:'tagged.tail.ts.net.',OS:'linux',TailscaleIPs:['100.64.0.4'],Online:true,Tags:['tag:server']},
+    d:{ID:'nPeerOffline',UserID:42,HostName:'Sleeping Mac',DNSName:'sleep.tail.ts.net.',OS:'macOS',TailscaleIPs:['100.64.0.5'],Online:false},
+    e:{ID:'nPeerShared',UserID:42,HostName:'Shared Box',DNSName:'shared.tail.ts.net.',OS:'linux',TailscaleIPs:['100.64.0.6'],Online:true,ShareeNode:true},
+  };
+  const whoisByIp={
+    '100.64.0.2':{Node:{StableID:'nPeerGood',User:42,ComputedName:'studio',Name:'studio.tail.ts.net.'},UserProfile:{ID:42,LoginName:'me@example.com'}},
+    '100.64.0.3':{Node:{StableID:'nPeerOther',User:99,ComputedName:'friend',Name:'friend.tail.ts.net.'},UserProfile:{ID:99,LoginName:'other@example.com'}},
+    '100.64.0.4':{Node:{StableID:'nPeerTagged',User:42,ComputedName:'tagged',Name:'tagged.tail.ts.net.',Tags:['tag:server']},UserProfile:{ID:42,LoginName:'me@example.com'}},
+  };
+  const mod=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    if(args[0]==='status') return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'nSelf1',UserID:42,DNSName:'mbp.tail.ts.net.',TailscaleIPs:['100.64.0.1']},User:{'42':{LoginName:'me@example.com'}},Peer:peers}),''));
+    if(args[0]==='serve') return setImmediate(()=>cb(null,'{}',''));
+    if(args[0]==='whois') return setImmediate(()=>cb(null,JSON.stringify(whoisByIp[args[2]]||{}),''));
+    setImmediate(()=>cb(null,'',''));
+  }}},{process:{platform:'darwin',env:{}}});
+
+  const probed=[];
+  const disc=await mod.discoverHubs(7777,{probe:async url=>{
+    probed.push(url);
+    if(url==='https://studio.tail.ts.net:7777') return {pin:'pin123',json:{app:'device-monitor',locked:true,tailscaleAutoJoin:true,hostname:'Mac Studio'}};
+    throw new Error('no hub');
+  }});
+  assert.deepEqual(probed,['https://studio.tail.ts.net','https://studio.tail.ts.net:7777']);
+  assert.equal(disc.hubs.length,1);
+  assert.equal(disc.hubs[0].url,'https://studio.tail.ts.net:7777');
+  assert.equal(disc.hubs[0].autoJoin,true);
+
+  const okPeer=await mod.verifyPeer('100.64.0.2','me@example.com',7777);
+  assert.equal(okPeer.nodeId,'nPeerGood');
+  assert.equal(await mod.verifyPeer('100.64.0.2','other@example.com',7777),null);
+  assert.equal(await mod.verifyPeer('100.64.0.3','me@example.com',7777),null);
+  assert.equal(await mod.verifyPeer('100.64.0.4','me@example.com',7777),null);
+  assert.equal(await mod.verifyPeer('192.168.1.50','me@example.com',7777),null);
+});
+
+test('Tailscale same-account pairing and agent install verify peer identity and respect auto-join setting',async t=>{
+  let verified=true;
+  const mockTs={
+    status:async()=>({installed:true,running:true,dnsName:'hub.tail.ts.net',httpsUrl:'https://hub.tail.ts.net:7777',httpsPort:7777,account:'me@example.com',peers:[{id:'nLaptop1',name:'Laptop',dnsName:'laptop.tail.ts.net',os:'macos',ip:'100.64.0.9',ips:['100.64.0.9'],online:true}]}),
+    setHttps:async()=>({ok:true,status:{installed:true,running:true,dnsName:'hub.tail.ts.net',httpsUrl:'https://hub.tail.ts.net:7777',httpsPort:7777}}),
+    verifyPeer:async(ip,login)=>verified && ip==='100.64.0.9' && login==='me@example.com' ? {nodeId:'nLaptop1',name:'Laptop',dnsName:'laptop.tail.ts.net',ip,login} : null,
+    publicCertificate:async()=>null,
+  };
+  const {h,call}=await fixture(t,{publicUrl:null,tailscaleApi:mockTs});
+  const tsHeaders={Host:'hub.tail.ts.net:7777','X-Forwarded-For':'100.64.0.9','X-Forwarded-Proto':'https','Tailscale-User-Login':'me@example.com'};
+
+  // Unauthenticated Tailscale peer discovers auto-join support, non-Tailscale caller stays minimal.
+  const infoPeer=await call('/api/info',{headers:tsHeaders}).then(r=>r.json());
+  assert.equal(infoPeer.tailscaleAutoJoin,true);
+  const infoAnon=await call('/api/info',{headers:{Host:'hub.tail.ts.net:7777','X-Forwarded-For':'192.168.1.10','X-Forwarded-Proto':'https'}}).then(r=>r.json());
+  assert.equal(infoAnon.tailscaleAutoJoin,undefined);
+
+  // Spoofed/missing Tailscale headers or multi-hop X-Forwarded-For are refused.
+  assert.equal((await call('/api/pair/tailscale',{method:'POST',headers:{Host:'hub.tail.ts.net:7777','X-Forwarded-For':'100.64.0.9','X-Forwarded-Proto':'https'}})).status,403);
+  assert.equal((await call('/api/pair/tailscale',{method:'POST',headers:{...tsHeaders,'X-Forwarded-For':'100.64.0.9, 100.64.0.1'}})).status,403);
+  assert.equal((await call('/api/pair/tailscale',{method:'POST',headers:{...tsHeaders,'Tailscale-User-Login':'evil@example.com'}})).status,403);
+
+  // Verified Tailscale peer pairs and gets stable device ID + separate agent/client keys.
+  const paired=await call('/api/pair/tailscale',{method:'POST',headers:tsHeaders}).then(r=>r.json());
+  assert.equal(paired.id,'ts-nLaptop1');
+  assert.ok(validKey(paired.client)); assert.ok(validKey(paired.agent));
+  assert.equal((await call('/api/devices',{key:paired.client,headers:tsHeaders})).status,200);
+  assert.equal((await call('/api/report',{method:'POST',key:paired.agent,headers:tsHeaders,body:{id:paired.id,hostname:'Laptop'}})).status,200);
+
+  // Remote desktop clients cannot change auto-join (403).
+  assert.equal((await call('/api/remote/autojoin',{method:'POST',key:paired.client,headers:tsHeaders,body:{enable:false}})).status,403);
+
+  // Tokenless agent install works for verified Tailscale peers and rotates cleanly.
+  const scriptRes=await call('/install.sh',{headers:tsHeaders});
+  assert.equal(scriptRes.status,200);
+  const script=await scriptRes.text();
+  assert.ok(script.includes("HUB='https://hub.tail.ts.net:7777'"));
+  assert.ok(script.includes("DEVICE_ID='ts-nLaptop1'"));
+
+  // Local hub operator can disable auto-join and immediately block auto-pairing.
+  assert.equal((await call('/api/remote/autojoin',{method:'POST',key:h.localKey,body:{enable:false}})).status,200);
+  assert.equal((await call('/api/pair/tailscale',{method:'POST',headers:tsHeaders})).status,403);
+  assert.equal((await call('/install.sh',{headers:tsHeaders})).status,403);
+  await assert.rejects(transport.pairWithTailscale('https://example.com'),/Tailscale HTTPS/);
+  await assert.rejects(transport.pairWithTailscale('http://hub.tail.ts.net:7777'),/Tailscale HTTPS/);
+});

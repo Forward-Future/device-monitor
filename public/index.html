@@ -242,7 +242,20 @@
   header .view-btn:hover { color: var(--text-primary); background: var(--surface-2); }
   header #addBtn { width: 34px; padding: 0; justify-content: center; }
   .pair { display: flex; align-items: baseline; gap: 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+  .pair[hidden] { display: none; }
   .pair b { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+  .ts-panel { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.02); display: flex; flex-direction: column; gap: 8px; }
+  .ts-panel[hidden] { display: none; }
+  .ts-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ts-panel-title { font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; }
+  .ts-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex: none; display: inline-block; }
+  .ts-dot.on { background: var(--good); }
+  .ts-peers { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; max-height: 150px; overflow-y: auto; }
+  .ts-peers[hidden] { display: none; }
+  .ts-peer { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); padding: 4px 8px; border-radius: 7px; background: var(--surface-2); }
+  .ts-peer-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
+  .ts-badge { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); color: var(--text-muted); }
+  .ts-badge.on { color: var(--good); border-color: rgba(12,163,12,0.45); background: rgba(12,163,12,0.1); }
   header .view-btn.on { color: var(--accent); background: rgba(144,133,233,0.14); border-color: rgba(144,133,233,0.45); }
   /* ---------- settings (app-only rows are hidden in a browser) ---------- */
   #settingsBtn { display: inline-flex; background: none; border-color: transparent; color: var(--text-muted); padding: 7px; }
@@ -336,11 +349,18 @@
 <dialog id="addDlg">
   <h3>Add a device</h3>
   <p>Pick how to add the device. Either way it shows up here within seconds and keeps reporting after restarts.</p>
+  <div class="ts-panel" id="tsAddPanel" hidden>
+    <div class="ts-panel-head">
+      <span class="ts-panel-title"><i class="ts-dot" id="tsAddDot"></i><span id="tsAddTitle">Tailscale</span></span>
+      <button class="btn" id="enableHttps" hidden>Enable Tailscale HTTPS</button>
+    </div>
+    <div class="hint" id="tsAddHint"></div>
+    <div class="ts-peers" id="tsPeerList" hidden></div>
+  </div>
   <label class="hint">Hub address the device should connect to:
     <select id="hubSel"></select>
   </label>
   <label class="hint">Enrollment <select id="enrollDevice"><option value="">New device</option></select></label>
-  <button class="btn" id="enableHttps" hidden>Enable Tailscale HTTPS on this hub</button>
   <div class="tabs seg" id="osTabs"><button data-os="win" class="on">Windows command</button><button data-os="app">Desktop app (Windows / Mac)</button><button data-os="linux">Mac / Linux command</button></div>
   <div class="cmd" id="cmdRow"><code id="cmd"></code><button class="btn" id="copyBtn">Copy</button></div>
   <div class="hint" id="cmdHint"></div>
@@ -357,6 +377,8 @@
   </div>
   <div class="set-section app-only">
     <div class="set-row"><div class="set-text"><div class="set-k">This computer</div><div class="set-v" id="setRole"></div></div><button class="btn" id="setChange">Change setup…</button></div>
+    <div class="set-row" id="setTsRow" hidden><div class="set-text"><div class="set-k">Tailscale</div><div class="set-v mono" id="setTsUrl" hidden></div><div class="set-v hint" id="setTsHint"></div></div><button class="btn" id="setTsBtn" hidden></button></div>
+    <label class="set-row" for="setTsAuto" id="setTsAutoRow" hidden><div class="set-text"><div class="set-k">Auto-connect Tailscale devices</div><div class="set-v hint">Computers signed in to your Tailscale account can find and connect to this hub automatically.</div></div><input type="checkbox" id="setTsAuto" class="switch"></label>
     <div class="set-row" id="setLinkRow"><div class="set-text"><div class="set-k">Dashboard link</div><div class="set-v mono" id="setLink"></div><div class="set-v hint">Copy a single-use browser invitation. Remote access requires the hub’s HTTPS address.</div></div><button class="btn" id="setCopy">Copy</button></div>
     <div class="set-row" id="setFwRow"><div class="set-text"><div class="set-k">Network access</div><div class="set-v hint" id="setFwHint">Let phones and other computers on your network open this dashboard.</div></div><button class="btn" id="setFw">Allow…</button></div>
   </div>
@@ -881,12 +903,50 @@ document.addEventListener('click', () => document.querySelector('.menu')?.remove
 // ---------- add device dialog ----------
 let osTab = 'win';
 let invitationRequest = 0;
+let remoteInfo = null;
+function renderAddTailscale(r) {
+  remoteInfo = r;
+  const panel = $('#tsAddPanel');
+  if (!r || (!r.installed && !r.canConfigure)) { panel.hidden = true; return; }
+  panel.hidden = false;
+  $('#tsAddDot').classList.toggle('on', !!(r.running && r.httpsUrl));
+  if (r.running && r.httpsUrl) {
+    $('#tsAddTitle').textContent = `Tailscale connected${r.account ? ' · ' + r.account : ''}`;
+    $('#tsAddHint').textContent = r.autoJoin
+      ? `Hub address: ${r.httpsUrl} — open Device Monitor on any computer signed in to your Tailscale account and click Connect.`
+      : `Hub address: ${r.httpsUrl} — auto-connect is off; paste an invitation below to connect a device.`;
+    $('#enableHttps').hidden = true;
+  } else if (r.running) {
+    $('#tsAddTitle').textContent = `Tailscale running${r.account ? ' · ' + r.account : ''}`;
+    $('#tsAddHint').textContent = 'Turn on Tailscale HTTPS so your other Tailscale devices can discover and connect to this hub.';
+    $('#enableHttps').hidden = !r.canConfigure;
+  } else if (r.installed) {
+    $('#tsAddTitle').textContent = 'Tailscale is offline';
+    $('#tsAddHint').textContent = 'Sign in to Tailscale on this computer to connect your devices automatically.';
+    $('#enableHttps').hidden = true;
+  } else {
+    $('#tsAddTitle').textContent = 'Tailscale not installed';
+    $('#tsAddHint').textContent = 'Install Tailscale on your computers to connect Device Monitor across your tailnet without copying addresses.';
+    $('#enableHttps').hidden = true;
+  }
+  const peers = Array.isArray(r.peers) ? r.peers : [];
+  const list = $('#tsPeerList');
+  if (!r.running || !peers.length) { list.hidden = true; list.replaceChildren(); return; }
+  list.innerHTML = peers.map(p => `<div class="ts-peer"><i class="ts-dot${p.online ? ' on' : ''}"></i><span class="ts-peer-name">${esc(p.name)}${p.os ? ` <span class="hint">(${esc(p.os)})</span>` : ''}</span><span class="ts-badge${p.connected ? ' on' : ''}">${p.connected ? 'Connected' : p.online ? 'Online' : 'Offline'}</span></div>`).join('');
+  list.hidden = false;
+}
 async function updateCmd() {
   const request = ++invitationRequest, dest = $('#hubSel').value, id = $('#enrollDevice').value || null;
   $('#cmd').textContent = ''; $('#viewUrl').textContent = ''; $('#pairCode').textContent = '';
   $('#cmdRow').style.display = osTab === 'app' ? 'none' : ''; $('#pairRow').hidden = osTab !== 'app';
-  $('#enableHttps').hidden = !!info?.origin || !info?.localOrigin;
-  $('#cmdHint').textContent = info?.origin ? 'Use this single-use invitation within ten minutes. Selecting an existing device replaces its previous credentials when redeemed.' : 'For remote devices, enable Tailscale HTTPS or configure a trusted HTTPS hub origin. The loopback browser link works only on this computer.';
+  const useTailscaleAuto = !!(info?.tailscaleOrigin && info?.tailscaleAutoJoin && dest === info.tailscaleOrigin && !id);
+  $('#cmdHint').textContent = useTailscaleAuto
+    ? (osTab === 'app'
+        ? 'Devices signed in to your Tailscale account discover this hub automatically in Setup. You can also copy the one-time invitation below.'
+        : 'Run on any computer signed in to your Tailscale account—no expiring token required. Select a device above to issue a one-time reconnect command.')
+    : info?.origin
+      ? 'Use this single-use invitation within ten minutes. Selecting an existing device replaces its previous credentials when redeemed.'
+      : 'For remote devices, enable Tailscale HTTPS or configure a trusted HTTPS hub origin. The loopback browser link works only on this computer.';
   if (!dest) return;
   async function issue(kind) {
     const res = await hubFetch('/api/invites', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind, origin:dest, id:kind === 'browser' ? null : id})});
@@ -901,11 +961,19 @@ async function updateCmd() {
     $('#viewUrl').textContent = dest + '/unlock#join=' + view;
     if (!info?.canEnroll) { $('#cmdHint').textContent = 'Create device enrollments on the hub. The browser link below is ready to share.'; return; }
     if (!info.origin || dest !== info.origin) return;
+    if (useTailscaleAuto && osTab !== 'app') {
+      if (osTab === 'win') {
+        $('#cmd').textContent = "irm -UseBasicParsing -MaximumRedirection 0 '" + dest + "/install.ps1' | iex";
+      } else {
+        $('#cmd').textContent = "curl -q --proto '=https' -fsS '" + dest + "/install.sh' | bash";
+      }
+      return;
+    }
     const code = await issue(osTab === 'app' ? 'desktop' : 'agent');
     if (request !== invitationRequest) return;
     if (osTab === 'app') {
       $('#pairCode').textContent = dest + '/pair#join=' + code;
-      $('#pairHint').textContent = 'Paste into Connect on the other computer.';
+      $('#pairHint').textContent = useTailscaleAuto ? 'Optional manual invitation (10 min).' : 'Paste into Connect on the other computer.';
     } else if (osTab === 'win') {
       $('#cmd').textContent = "irm -UseBasicParsing -MaximumRedirection 0 -Headers @{Authorization='Bearer " + code + "'} '" + dest + "/install.ps1' | iex";
     } else {
@@ -921,7 +989,12 @@ function safeDestination(value, local) {
   } catch { return false; }
 }
 async function enrollmentOptions() {
-  info = await (await hubFetch('/api/info')).json();
+  const [infoRes, remRes] = await Promise.all([
+    hubFetch('/api/info').then(r => r.json()),
+    hubFetch('/api/remote?fresh=1').then(r => r.ok ? r.json() : null).catch(() => null),
+  ]);
+  info = infoRes;
+  renderAddTailscale(remRes);
   const sel = $('#hubSel'); sel.replaceChildren();
   for (const dest of [info.origin, info.localOrigin]) if (dest && safeDestination(dest, dest === info.localOrigin)) sel.add(new Option(dest, dest));
   const deviceSel = $('#enrollDevice'); deviceSel.replaceChildren(new Option('New device',''));
@@ -1252,6 +1325,31 @@ window.addEventListener('resize', () => { if (!$('#historyView').hidden) drawHv(
 const appApi = window.deviceMonitorApp;
 if (appApi && appApi.getSettings) document.documentElement.classList.add('has-settings');
 
+function renderSettingsTailscale(r) {
+  const row = $('#setTsRow'), autoRow = $('#setTsAutoRow'), urlEl = $('#setTsUrl'), hintEl = $('#setTsHint'), btn = $('#setTsBtn');
+  if (!r || settingsMode !== 'host') { row.hidden = true; autoRow.hidden = true; return; }
+  row.hidden = false;
+  if (r.running && r.httpsUrl) {
+    urlEl.textContent = r.httpsUrl; urlEl.hidden = false;
+    hintEl.textContent = r.account ? `Connected via Tailscale (${r.account}).` : 'Connected via Tailscale HTTPS.';
+    btn.textContent = 'Turn off'; btn.dataset.enable = '0'; btn.hidden = !r.canConfigure; btn.disabled = false;
+    autoRow.hidden = !r.canConfigure;
+    $('#setTsAuto').checked = r.autoJoin !== false;
+  } else if (r.running) {
+    urlEl.hidden = true;
+    hintEl.textContent = 'Tailscale is running, but HTTPS is turned off for this hub.';
+    btn.textContent = 'Enable HTTPS'; btn.dataset.enable = '1'; btn.hidden = !r.canConfigure; btn.disabled = false;
+    autoRow.hidden = true;
+  } else if (r.installed) {
+    urlEl.hidden = true;
+    hintEl.textContent = 'Tailscale is installed but not signed in.';
+    btn.hidden = true; autoRow.hidden = true;
+  } else {
+    urlEl.hidden = true;
+    hintEl.textContent = 'Install and sign in to Tailscale to connect devices automatically.';
+    btn.hidden = true; autoRow.hidden = true;
+  }
+}
 async function openSettings() {
   syncUnit(); renderPriceRow();
   let s = null;
@@ -1271,6 +1369,13 @@ async function openSettings() {
   $('#setStartMin').disabled = !s.startup;
   $('#setVersion').textContent = 'Version ' + s.version;
   settingsMode = s.mode;
+  renderSettingsTailscale(null);
+  if (s.mode === 'host') {
+    hubFetch('/api/remote?fresh=1').then(r => r.ok ? r.json() : null).then(r => {
+      renderSettingsTailscale(r);
+      if (r?.httpsUrl) { $('#setLink').textContent = r.httpsUrl; $('#setLinkRow').hidden = false; }
+    }).catch(() => {});
+  }
   renderUpdateRow(s);
   $('#settingsDlg').showModal();
 }
@@ -1307,6 +1412,25 @@ $('#setStartup').addEventListener('change', async e => {
   $('#setStartMin').disabled = !e.target.checked;
 });
 $('#setStartMin').addEventListener('change', async e => { e.target.checked = await appApi.setStartMinimized(e.target.checked); });
+$('#setTsBtn').addEventListener('click', async () => {
+  const b = $('#setTsBtn'), enable = b.dataset.enable === '1';
+  b.disabled = true; b.textContent = enable ? 'Enabling…' : 'Turning off…';
+  try {
+    const r = await (await hubFetch('/api/remote/https', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enable }) })).json();
+    if (!r.ok) { $('#setTsHint').textContent = r.enableUrl || r.error || 'Could not update Tailscale.'; }
+    const fresh = await hubFetch('/api/remote?fresh=1').then(x => x.ok ? x.json() : null).catch(() => null);
+    renderSettingsTailscale(fresh);
+    const s = await appApi?.getSettings?.().catch(() => null);
+    if (s) { $('#setLink').textContent = s.shareUrl || ''; $('#setLinkRow').hidden = !s.shareUrl; }
+  } finally { b.disabled = false; }
+});
+$('#setTsAuto').addEventListener('change', async e => {
+  const enable = e.target.checked;
+  try {
+    const r = await (await hubFetch('/api/remote/autojoin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enable }) })).json();
+    if (!r.ok) e.target.checked = !enable;
+  } catch { e.target.checked = !enable; }
+});
 $('#setChange').addEventListener('click', () => appApi.changeSetup());
 $('#setQuit').addEventListener('click', () => appApi.quit());
 
