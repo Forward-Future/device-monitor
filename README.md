@@ -169,3 +169,13 @@ App data is stored in `%APPDATA%\Device Monitor`: `settings.json`, plus `hub\` w
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Optional developer Mac updates from main
+
+On an Apple Silicon Mac with Device Monitor installed in Applications, Xcode command line tools, Node.js 22+ and npm, run `bash tools/main-updater/install.sh` from a trusted checkout. This opts your account into running code from **every main commit**, including dependency install scripts, before a release is published. Use this only if you trust the repository and its maintainers.
+
+The background worker checks every five minutes, runs both test suites and checks the local build's signature and version. It waits for the dashboard to close, swaps the app and restarts a running monitor hidden. If startup fails, it attempts to restore the previous app. Logs are in `~/Library/Logs/DeviceMonitorUpdater.log` and `~/Library/Application Support/DeviceMonitorUpdater/build.log`. Run the installer again to update the worker itself.
+
+A hub with existing custom collectors can opt into syncing by creating `relays.json` in that same Application Support folder. The optional `linux` object maps trusted SSH aliases to their existing local collector LaunchAgent labels. Each remote must already run the pipe-mode script under `~/.local/share/device-monitor-studio/`. The optional `lan` string points to an existing authenticated relay directory containing both platform scripts. Publishing files there only updates clients that fetch them. No credentials or enrollment settings are copied.
+
+To disable the worker, run `launchctl bootout "gui/$(id -u)/com.forwardfuture.device-monitor.updater"` and move `~/Library/LaunchAgents/com.forwardfuture.device-monitor.updater.plist` out of LaunchAgents.

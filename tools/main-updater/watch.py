@@ -1,0 +1,181 @@
+"""Build the trusted main branch in isolation and install while the dashboard is closed."""
+
+import fcntl, shutil, traceback
+import subprocess as sp, os, json, tempfile, plistlib, time, ctypes, pathlib, datetime
+
+P = pathlib.Path
+app = P("/Applications/Device Monitor.app")
+
+
+def run(*args):
+    return sp.check_output(args, timeout=600, text=True).strip()
+
+
+def version(path):
+    info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
+    if info["CFBundleIdentifier"] != "com.devicemonitor.app":
+        raise ValueError("Unexpected app")
+    return info["CFBundleShortVersionString"]
+
+
+def running():
+    return (
+        sp.run(
+            [
+                "pgrep",
+                "-f",
+                "^/Applications/Device Monitor[.]app/Contents/MacOS/Device Monitor( |$)",
+            ],
+            stdout=sp.DEVNULL,
+        ).returncode
+        == 0
+    )
+
+
+def stop():
+    if running():
+        run("osascript", "-e", 'tell application id "com.devicemonitor.app" to quit')
+        for i in range(30):
+            time.sleep(1)
+            if not running():
+                return
+        raise RuntimeError("App still running")
+
+
+def start():
+    run("open", "-gj", app, "--args", "--hidden")
+    time.sleep(6)
+    if not running():
+        raise RuntimeError("Start failed")
+
+
+def swap(other):
+    lib = ctypes.CDLL(None, use_errno=True)
+    if lib.renamex_np(bytes(app), bytes(other), 2):
+        raise OSError(ctypes.get_errno(), "Swap failed")
+
+
+root = P(__file__).resolve().parent
+cache = root / "main.git"
+state = root / "installed"
+pending = root / "pending"
+ready = pending / app.name
+os.environ.update(GIT_TERMINAL_PROMPT="0", CI="true")
+
+
+def latest():
+    if not cache.exists():
+        run("git", "init", "--bare", cache)
+    git = ["git", "-C", cache]
+    run(
+        *git,
+        "fetch",
+        "--quiet",
+        "--depth=1",
+        "https://github.com/Forward-Future/device-monitor.git",
+        "refs/heads/main"
+    )
+    return run(*git, "rev-parse", "FETCH_HEAD")
+
+
+def build(commit):
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        src = P(tmp)
+        archive = src / "source.tar"
+        run("git", "-C", cache, "archive", "-o", archive, commit)
+        run("tar", "xf", archive, "-C", src)
+        with (root / "build.log").open("w") as log:
+            for command in [
+                "npm ci --no-audit --no-fund",
+                "npm test",
+                "/usr/bin/python3 -B build/test/taskmap_test.py",
+                "npm run icon",
+                "node_modules/.bin/electron-builder --mac dir --arm64",
+            ]:
+                sp.run(
+                    command.split(),
+                    cwd=src,
+                    stdout=log,
+                    stderr=sp.STDOUT,
+                    check=True,
+                    timeout=900,
+                )
+        candidate = src / "dist/mac-arm64" / app.name
+        run("codesign", "--verify", "--deep", "--strict", candidate)
+        if (
+            version(candidate)
+            != json.loads((src / "package.json").read_text())["version"]
+        ):
+            raise ValueError("Version mismatch")
+        if pending.exists():
+            shutil.rmtree(pending)
+        pending.mkdir()
+        candidate.rename(ready)
+        (pending / "commit").write_text(commit)
+
+
+def apply(commit):
+    if running() and run(root / "visible") != "hidden":
+        return False
+    version(app)
+    version(ready)
+    run("codesign", "--verify", "--deep", "--strict", ready)
+    active = running()
+    if active:
+        if run(root / "visible") != "hidden":
+            return False
+        stop()
+    try:
+        swap(ready)
+    except Exception:
+        if active:
+            start()
+        raise
+    if active:
+        try:
+            start()
+        except Exception:
+            stop()
+            swap(ready)
+            start()
+            raise
+    (root / "installed.tmp").write_text(commit)
+    (root / "installed.tmp").replace(state)
+    print("Installed", commit)
+    shutil.rmtree(pending)
+    return True
+
+
+if __name__ == "__main__":
+    with (root / "watch.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        while True:
+            try:
+                commit = latest()
+                print(
+                    datetime.datetime.now(), "main", commit, "installed", version(app)
+                )
+                if not state.exists() or state.read_text().strip() != commit:
+                    if (
+                        not ready.exists()
+                        or not (pending / "commit").exists()
+                        or (pending / "commit").read_text() != commit
+                    ):
+                        build(commit)
+                        if latest() != commit:
+                            continue
+                    print("Verified", commit, "waiting for dashboard to close")
+                    deadline = time.monotonic() + 300
+                    while time.monotonic() < deadline:
+                        if apply(commit):
+                            break
+                        time.sleep(5)
+                    continue
+            except Exception:
+                traceback.print_exc()
+            if (root / "relays.json").exists():
+                try:
+                    run("/usr/bin/python3", root / "sync.py")
+                except Exception:
+                    traceback.print_exc()
+            time.sleep(300)
