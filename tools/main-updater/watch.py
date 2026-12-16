@@ -91,7 +91,7 @@ def healthy(url):
 def start(check):
     started = time.time() * 1000
     # Let Electron hide the dashboard itself, without hiding the entire app at launch.
-    run("open", "-g", app, "--args", "--hidden")
+    run("open", "-g", "--env", "TAILSCALE_BE_CLI=1", app, "--args", "--hidden")
     time.sleep(6)
     if check is None:
         if not running():

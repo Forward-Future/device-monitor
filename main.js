@@ -425,6 +425,13 @@ handle('dm:copy-link', copyDashboardLink);
 handle('dm:quit', async () => { if (await confirmNative('Quit Device Monitor and stop reporting on this computer?')) { quitting = true; app.quit(); } });
 
 // ---------------------------------------------------------------------------
+async function clearLegacyCookies() {
+  for (const c of await session.defaultSession.cookies.get({ name: 'dm_key' })) {
+    const host = c.domain?.replace(/^\./, '');
+    if (host) await session.defaultSession.cookies.remove((c.secure ? 'https://' : 'http://') + host + (c.path || '/'), 'dm_key').catch(() => {});
+  }
+}
+
 // Dev/test hook: isolated profile (must be set before taking the single-instance lock).
 if (TEST.DM_USER_DATA) app.setPath('userData', TEST.DM_USER_DATA);
 if (!app.requestSingleInstanceLock()) {
@@ -440,10 +447,6 @@ if (!app.requestSingleInstanceLock()) {
       delete settings.token; delete settings.altHubUrls;
       if (settings.mode === 'client') { settings.mode = null; delete settings.hubUrl; delete settings.enrollment; }
       saveSettings();
-    }
-    for (const c of await session.defaultSession.cookies.get({ name: 'dm_key' })) {
-      const host = c.domain?.replace(/^\./, '');
-      if (host) await session.defaultSession.cookies.remove((c.secure ? 'https://' : 'http://') + host + (c.path || '/'), 'dm_key').catch(() => {});
     }
     dashboardProtocol();
     // Up to 1.2.3 the sign-in entry launched with --hidden; re-register it with the current args.
@@ -492,6 +495,9 @@ if (!app.requestSingleInstanceLock()) {
     const atLogin = process.argv.includes('--startup') || (IS_MAC && app.getLoginItemSettings().wasOpenedAtLogin);
     const hidden = process.argv.includes('--hidden') || (atLogin && settings.startMinimized === true);
     createWindow({ show: !(hidden && settings.mode) });
+    // Legacy cookies are no longer accepted. A delayed cookie store or Keychain
+    // prompt must never block the hub, local agent or menu bar on first launch.
+    clearLegacyCookies().catch(() => console.warn('Legacy cookie cleanup deferred'));
   });
   app.on('before-quit', () => {
     quitting = true; updater?.stop(); stopServices();
