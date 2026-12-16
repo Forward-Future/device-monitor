@@ -372,8 +372,14 @@ function handleReport(raw, signingKey) {
 
 // ---- Remote access (Tailscale) -----------------------------------------------------
 let remote = { installed: false };
-const refreshRemote = () => !tsApi ? Promise.resolve(remote) : tsApi.status(PORT).then(s => (remote = s), () => remote);
-const remoteTimer = setInterval(refreshRemote, 60e3);
+let lastRefresh = 0;
+function refreshRemote() {
+  lastRefresh = Date.now();
+  return !tsApi ? Promise.resolve(remote) : tsApi.status(PORT).then(s => (remote = s), () => remote);
+}
+const remoteTimer = setInterval(() => {
+  if (remote.state === 'Unavailable' || Date.now() - lastRefresh >= 60000) refreshRemote();
+}, 5000);
 function preferredHubUrl() {
   return publicOrigin() || localOrigin();
 }

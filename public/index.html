@@ -17,9 +17,9 @@
     --grid: #2c2c2a;
     --axis: #383835;
     --border: rgba(255,255,255,0.10);
-    --cpu: #3987e5;      /* categorical slot 1 */
-    --gpu: #d95926;      /* categorical slot 2 */
-    --mem: #199e70;      /* categorical slot 3 */
+    --cpu: #61a8ff;      /* categorical slot 1 */
+    --gpu: #ff9064;      /* categorical slot 2 */
+    --mem: #45cfaa;      /* categorical slot 3 */
     --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
     --accent: #9085e9;
   }
@@ -58,7 +58,7 @@
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .seg button { background: none; border: 0; padding: 6px 10px; color: var(--text-muted); }
   .seg button.on { background: var(--surface-2); color: var(--text-primary); }
-  main { align-items: start; padding: 22px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  main { align-items: start; padding: 18px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 284px), 1fr)); }
   /* 65px = 64px caption-button overlay + 1px border below it, so the line runs the full width */
   .app-window header { -webkit-app-region: drag; height: 65px; padding-top: 0; padding-bottom: 0; padding-right: 154px; background: #0d0d0d; backdrop-filter: none; }
   .app-window header button, .app-window header .seg { -webkit-app-region: no-drag; }
@@ -74,12 +74,12 @@
   .app-window.platform-win32::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,0.28); }
   @media (max-width: 520px) { main { padding: 12px; grid-template-columns: 1fr; } header { padding: 12px; gap: 10px; } }
 
-  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 15px 18px 13px; display: flex; flex-direction: column; gap: 12px; }
+  .card { min-width: 0; background: linear-gradient(155deg,#1d1e22,#17181b 70%); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
   .card.offline { opacity: 0.55; }
-  .card-head { display: flex; align-items: center; gap: 9px; }
-  .grip { background: none; border: 0; color: var(--text-muted); padding: 2px 0; margin: 0 -4px 0 -8px; cursor: grab; touch-action: none; line-height: 0; border-radius: 4px; opacity: .5; }
-  .card:hover .grip, .grip:focus-visible { opacity: 1; }
-  .grip:hover { color: var(--text-primary); }
+  .card-head { display: flex; align-items: center; gap: 8px; height: 30px; }
+  .grip { background: none; border: 0; color: var(--text-secondary); padding: 3px 6px 3px 0; cursor: grab; touch-action: none; position: relative; line-height: 0; }
+  .grip:hover, .grip:focus-visible { color: var(--accent); }
+  .grip .dot { position: absolute; bottom: 3px; right: 3px; background: #51d18a; box-shadow: 0 0 0 2px #1d1e22; }
   .card { transition: box-shadow .2s, outline-color .2s; outline: 2px solid transparent; outline-offset: -1px; }
   .card.dragging { outline-color: var(--accent); box-shadow: 0 24px 60px rgba(0,0,0,.65); position: relative; z-index: 4; will-change: transform; }
   .card.settling { position: relative; z-index: 3; }
@@ -92,12 +92,26 @@
   .icon-btn { background: none; border: 0; color: var(--text-muted); padding: 4px; border-radius: 6px; line-height: 0; }
   .icon-btn:hover { color: var(--text-primary); background: var(--surface-2); }
 
-  .metrics { display: flex; gap: 20px; margin: 4px 0 8px; }
+  .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin: 2px 0 3px; }
+  .metric::before { content: ""; display: inline-block; width: 6px; height: 6px; vertical-align: 2px; border-radius: 2px; margin-right: 5px; background: var(--c); }
+  .card > .activity { height: 122px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .activity .chart canvas { height: 82px; }
+  .activity .apps th { height: 21px; color: #a2a4ad; }
+  .activity .apps td { height: 30px; padding: 0; line-height: 15px; }
+  .activity .apps tbody tr + tr { border-top: 1px solid rgba(255,255,255,.045); }
+  .activity .apps td:first-child { padding-right: 5px; }
+  .activity .apps small { line-height: 13px; color: #b4abf9; }
+  .card summary { height: 23px; white-space: nowrap; }
+  .card .heat { font-variant-numeric: tabular-nums; font-size: 11px; }
+  .card .uptime { color: #a2a4ad; }
+  .card .heat:empty + .uptime { margin-left: auto; }
+  .card .heat:not(:empty) + .uptime { display: none; }
+  .card .heat:has(span + span) { font-size: 10px; }
   .metric { flex: 1; color: var(--text-secondary); font-size: 12px; }
   .metric strong { display: block; color: var(--text-primary); font-size: 26px; font-weight: 550; font-variant-numeric: tabular-nums; }
   .metric .bar { background: var(--axis); }
   .other-tasks { margin-bottom: 12px; }
-  .other-tasks small { white-space: normal; overflow-wrap: anywhere; }
+  .apps.other-tasks small { white-space: normal; overflow-wrap: anywhere; }
   .apps:empty { display: none; }
   .apps table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   .apps th, .apps td { padding: 3px 0; text-align: right; white-space: nowrap; }
@@ -490,18 +504,18 @@ function createCard(id) {
   el.innerHTML = `
     <div class="card-head">
       <button class="grip" title="Drag to reorder" aria-label="Drag to reorder">
-        <svg width="14" height="18" viewBox="0 0 14 18" fill="currentColor"><circle cx="4" cy="3" r="1.6"/><circle cx="10" cy="3" r="1.6"/><circle cx="4" cy="9" r="1.6"/><circle cx="10" cy="9" r="1.6"/><circle cx="4" cy="15" r="1.6"/><circle cx="10" cy="15" r="1.6"/></svg>
+        <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path/></svg>
+        <span class="dot" role="img" aria-label="Online"></span>
       </button>
-      <div class="dot" role="img" aria-label="Online"></div>
       <div class="titles"><div class="name"></div></div>
       <button class="icon-btn menu-btn" title="Options" aria-label="Device options">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
       </button>
     </div>
     <div class="metrics">${metric('cpu', 'CPU')}${metric('gpu', 'GPU')}${metric('mem', 'Memory')}</div>
-    <div class="apps"></div>
+    <div class="activity"><div class="apps"></div></div>
     <details>
-    <summary>Details<span class="heat"></span></summary>
+    <summary>Details<span class="heat"></span><span class="uptime"></span></summary>
     <div class="sub"></div>
     <div class="apps other-tasks"></div>
     <div class="chart">
@@ -512,6 +526,8 @@ function createCard(id) {
     <div class="stats"></div>
     <div class="detail-body"></div></details>`;
   const refs = {
+    icon: $('.grip path', el), uptime: $('.uptime', el),
+    activity: $('.activity', el), chart: $('.chart', el),
     apps: $('.apps', el), otherTasks: $('.other-tasks', el),
     name: $('.name', el), sub: $('.sub', el), stats: $('.stats', el), detail: $('.detail-body', el),
     details: $('details', el), canvas: $('canvas', el), tip: $('.tip', el),
@@ -554,14 +570,26 @@ function updateCard(id) {
 
   const cpu = L.cpu || {}, mem = L.memory || {}, gpus = L.gpus || [], g = gpus[0] || {};
   setMetric(refs.cpu, cpu.usage);
-  refs.gpu.hidden = !gpus.length;
+  refs.icon.setAttribute('d', (L.formFactor || d.hw?.formFactor) === 'laptop'
+    ? 'M4 17V5h16v12M2 17h20l-2 2H4z'
+    : 'M2 4h20v13H2zM12 17v3m-4 0h8');
+  refs.uptime.textContent = L.uptime ? 'Up ' + fmtUptime(L.uptime) : '';
   setMetric(refs.gpu, g.usage);
   setMetric(refs.mem, mem.total && mem.used != null ? mem.used / mem.total * 100 : null);
-  refs.apps.innerHTML = topApps(d.online ? L.apps : null);
-  refs.heat.innerHTML = [heatWarning('CPU', cpu.temp), heatWarning('GPU', g.temp)].filter(Boolean).join(' · ');
+  const apps = d.online ? L.apps : null;
+  refs.apps.innerHTML = topApps(apps?.slice(0, 3));
+  // Keep one chart and range selector, even as app telemetry comes and goes.
+  if (!apps?.length) {
+    if (refs.chart.parentNode !== refs.activity) refs.activity.append(refs.chart);
+    drawChart(id);
+  } else if (refs.chart.parentNode !== refs.details) {
+    refs.details.insertBefore(refs.chart, refs.stats);
+  }
+  const warnings = [heatWarning('CPU', cpu.temp), heatWarning('GPU', g.temp)].filter(Boolean);
+  refs.heat.innerHTML = warnings.join(' · ');
 
   if (!refs.details.open) return;
-  refs.otherTasks.innerHTML = topApps(L.otherTasks, true);
+  refs.otherTasks.innerHTML = topApps([...(apps || []).slice(3), ...(L.otherTasks || [])], true);
   const stats = [];
   stats.push(stat('CPU', esc(shortCpu(cpu.name)) + (cpu.clockMHz ? ` · ${(cpu.clockMHz / 1000).toFixed(2)} GHz` : '')));
   if (gpus.length) stats.push(stat('GPU', esc(shortGpu(g.name)) + (g.power != null ? ` · ${Math.round(g.power)} W` : '')));
@@ -637,7 +665,7 @@ function detailHtml(L) {
 const SERIES = [['cpu', 'CPU', '--cpu'], ['gpu', 'GPU', '--gpu'], ['mem', 'Memory', '--mem']];
 function drawChart(id) {
   const d = devices.get(id), c = cards.get(id); if (!d || !c) return;
-  if (!c.refs.details.open) return;
+  if (!c.refs.details.open && c.refs.chart.parentNode !== c.refs.activity) return;
   const { canvas, tip, hover } = c.refs;
   const css = getComputedStyle(document.documentElement);
   const dpr = window.devicePixelRatio || 1;

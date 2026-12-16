@@ -238,7 +238,7 @@ test('macOS manual opening rechecks the file and refuses modified bytes',async t
 test('Tailscale fresh reads coalesce simultaneous CLI launches and enforce a cooldown',async()=>{
   let calls=0;
   const mod=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
-    calls++;setImmediate(()=>cb(null,JSON.stringify(args.includes('serve')?{}:{BackendState:'Running',Self:{}}),''));
+    calls++;setImmediate(()=>cb(null,JSON.stringify(args.includes('serve')?{}:{BackendState:'Running',Self:{DNSName:'studio.tail.ts.net.'}}),''));
   }}},{process:{platform:'linux',env:{}}});
   await Promise.all(Array.from({length:40},()=>mod.status(7777,{fresh:true})));
   assert.equal(calls,2);await mod.status(7777,{fresh:true});assert.equal(calls,2);
@@ -692,4 +692,19 @@ test('extra tasks accept only known providers and strip session metadata', () =>
   const {otherTasks} = normalizeReport({otherTasks:[{...task,name:'Unknown'},task]});
   assert.deepEqual(otherTasks,[{name:'Codex',task:'Compile',cpu:2,mem:45,gpu:null}]);
   assert.equal(normalizeReport({otherTasks:Array(12).fill(task)}).otherTasks.length,8);
+});
+
+test('hub retries incomplete Tailscale discovery and only accepts its verified hostname',async t=>{
+  let reads=0;
+  const ts=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    const host='studio.tail.ts.net';
+    if(++reads===1) return cb(new Error('timeout'),'','');
+    const value=args[0]==='serve'?{Web:{[host+':7777']:{Handlers:{'/':{Proxy:'http://127.0.0.1:7777'}}}}}:
+      {BackendState:'Running',Self:{DNSName:host+'.'}};
+    cb(null,JSON.stringify(value),'');
+  }}},{process:{platform:'darwin',env:{}}});
+  const {call}=await fixture(t,{publicUrl:null,tailscaleApi:{status:()=>ts.status(7777),verifyPeer:async()=>null}});
+  const check=host=>call('/api/info',{remote:true,headers:{Host:host+':7777'}});
+  assert.equal((await check('studio.tail.ts.net')).status,200);
+  assert.equal((await check('other.tail.ts.net')).status,421);
 });

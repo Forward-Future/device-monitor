@@ -128,7 +128,7 @@ function status(port, { fresh = false } = {}) {
   const now = Date.now(), prior = statusCache.get(port);
   if (prior?.pending) return prior.pending;
   // Even explicit refreshes share a cooldown and at most one subprocess chain.
-  if (prior && now - prior.at < (fresh ? 5000 : 30000)) return Promise.resolve(prior.value);
+  if (prior && now - prior.at < (fresh || prior.value?.state === 'Unavailable' ? 5000 : 30000)) return Promise.resolve(prior.value);
   const entry = prior || {};
   entry.pending = readStatus(port).then(value => {
     entry.value = value; entry.at = Date.now(); return value;
@@ -137,12 +137,23 @@ function status(port, { fresh = false } = {}) {
   return entry.pending;
 }
 
+// A failed CLI invocation does not establish that Serve is off. Retry before
+// reporting an unknown route, and never configure ports from a failed read.
 async function readStatus(port) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, attempt * 500));
+    const result = await probeStatus(port);
+    if (result) return result;
+  }
+  return { installed: true, running: false, state: 'Unavailable' };
+}
+
+async function probeStatus(port) {
   if (!cli()) return { installed: false };
   const r = await run(['status', '--json']);
   let j = null;
   try { j = JSON.parse(r.out); } catch {}
-  if (!j) return { installed: true, running: false, state: 'NotRunning' };
+  if (!r.ok || !j?.BackendState) return null;
   const self = j.Self || {};
   const running = j.BackendState === 'Running';
   const ip = (self.TailscaleIPs || []).find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a)) || null;
@@ -151,7 +162,8 @@ async function readStatus(port) {
   let serveInfo = { httpsUrl: null, httpsPort: null, port443Occupied: false, usedHttpsPorts: [] };
   if (running) {
     const s = await run(['serve', 'status', '--json']);
-    try { serveInfo = inspectServe(JSON.parse(s.out), port, dnsName); } catch {}
+    if (!s.ok || !dnsName) return null;
+    try { serveInfo = inspectServe(JSON.parse(s.out), port, dnsName); } catch { return null; }
   }
   const urls = running ? [serveInfo.httpsUrl, ip && `http://${ip}:${port}`, dnsName && `http://${dnsName}:${port}`].filter(Boolean) : [];
   return {

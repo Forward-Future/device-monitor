@@ -18,7 +18,7 @@ file, directory, label = sys.argv[1:]
 log = os.path.expanduser('~/Library/Logs/DeviceMonitorUpdater.log')
 compile(open('watch.py').read(), 'watch.py', 'exec')
 with open(file, 'wb') as out:
-    plistlib.dump(dict(Label=label, RunAtLoad=True, KeepAlive=True, ProcessType='Background',
+    plistlib.dump(dict(Label=label, RunAtLoad=True, KeepAlive=True,
         ThrottleInterval=60, EnvironmentVariables={'PATH': os.environ['PATH']},
         ProgramArguments=['/usr/bin/python3', '-u', directory + '/watch.py'],
         StandardOutPath=log, StandardErrorPath=log), out)
