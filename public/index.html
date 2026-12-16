@@ -101,7 +101,8 @@
   .activity .apps tbody tr + tr { border-top: 1px solid rgba(255,255,255,.045); }
   .activity .apps td:first-child { padding-right: 5px; }
   .activity .apps small { line-height: 13px; color: #b4abf9; }
-  .card summary { height: 23px; white-space: nowrap; }
+  .show-details { height: 34px; white-space: nowrap; background: none; border: 0; border-top: 1px solid var(--border);
+    color: var(--text-secondary); font-size: 12px; }
   .card .heat { font-variant-numeric: tabular-nums; font-size: 11px; }
   .card .uptime { color: #a2a4ad; }
   .card .heat:empty + .uptime { margin-left: auto; }
@@ -121,18 +122,35 @@
   .apps th:not(:first-child) { width: 16%; }
   .apps th:last-child { width: 26%; }
   .apps td:not(:first-child) { color: var(--text-secondary); }
-  .card summary { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
-  .card summary:hover { color: var(--text-primary); }
-  .card summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 2px; }
-  .card details[open] summary::before { content: ""; transform: rotate(45deg) translateY(-2px); }
+  .show-details { display: flex; align-items: center; gap: 6px; padding: 13px 0 2px; }
+  .show-details:hover { color: var(--text-primary); }
+  .show-details::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 2px; }
   .heat { margin-left: auto; text-align: right; }
-  .card .sub { margin: 12px 0; }
-  .card .stats { margin-top: 14px; }
+  .device-details { width: min(510px, calc(100vw - 24px)); padding: 0; background: #191a1e;
+    max-height: calc(100dvh - 36px); overscroll-behavior: contain; box-shadow: 0 18px 64px #0008; }
+  .device-details[open] { display: flex; flex-direction: column; }
+  .detail-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+  .detail-head h3 { margin: 0; font-size: 17px; }
+  .detail-head .sub { color: #adaeb5; font-size: 12px; }
+  .detail-head .icon-btn { font-size: 22px; line-height: 1; width: 30px; }
+  .detail-scroll { padding: 18px 20px; overflow: auto; overscroll-behavior: contain; }
+  .device-details .legend { align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
+  .device-details .range-sel { color: var(--text-secondary); }
+  .device-details .chart canvas { height: 100px; }
+  .device-details .stats { margin-top: 16px; gap: 14px 20px; }
+  .device-details .other-tasks:not(:empty), .device-details .section, .device-details details {
+    margin: 16px 0 0; border-top: 1px solid var(--border); padding-top: 14px; }
+  .device-details details .section:first-child { border: none; padding: 0; margin-top: 10px; }
+  .device-details summary { font-size: 13px; }
+  .device-details summary:hover { color: var(--text-primary); }
+  .device-details .kv { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  .device-details .ai-list { grid-template-columns: minmax(0, 1fr) auto; }
+  @media (max-width: 430px) { .device-details .stats { grid-template-columns: 1fr; gap: 9px; } }
 
   .chart { position: relative; }
   .chart canvas { width: 100%; height: 64px; display: block; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
-  .card .legend { gap: 12px; font-size: 11px; margin-bottom: 6px; }
+  .activity .legend { gap: 12px; font-size: 11px; margin-bottom: 6px; }
   .legend span::before { content: ""; display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 6px; background: var(--c); border-radius: 2px; }
   .legend .range { margin-left: auto; color: var(--text-muted); }
   .range-sel { margin-left: auto; background: none; border: 0; border-radius: 6px; padding: 1px 2px; color: var(--text-muted); font: inherit; cursor: pointer; }
@@ -145,8 +163,8 @@
 
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 16px; }
   .stat { min-width: 0; }
-  .stat .k { color: var(--text-muted); font-size: 10px; margin-bottom: 1px; text-transform: uppercase; letter-spacing: .06em; }
-  .stat .v { font-size: 12px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .k { color: #adaeb5; font-size: 12px; margin-bottom: 1px; overflow-wrap: anywhere; }
+  .stat .v { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .bar { height: 4px; background: var(--grid); border-radius: 4px; overflow: hidden; margin-top: 5px; }
   .bar > div { height: 100%; border-radius: 4px; background: var(--c, var(--text-secondary)); transition: width .4s; }
 
@@ -514,29 +532,50 @@ function createCard(id) {
     </div>
     <div class="metrics">${metric('cpu', 'CPU')}${metric('gpu', 'GPU')}${metric('mem', 'Memory')}</div>
     <div class="activity"><div class="apps"></div></div>
-    <details>
-    <summary>Details<span class="heat"></span><span class="uptime"></span></summary>
-    <div class="sub"></div>
-    <div class="apps other-tasks"></div>
+    <button class="show-details" aria-haspopup="dialog">Details<span class="heat"></span><span class="uptime"></span></button>
+    <dialog class="device-details">
+    <div class="detail-head">
+      <div class="titles"><h3 class="name"></h3><div class="sub"></div></div>
+      <button class="icon-btn" aria-label="Close details" autofocus>×</button>
+    </div>
+    <div class="detail-scroll">
     <div class="chart">
       <div class="legend"><span style="--c:var(--cpu)">CPU</span><span style="--c:var(--gpu)">GPU</span><span style="--c:var(--mem)">Memory</span><select class="range-sel" title="Chart range">${Object.entries(RANGE_LABEL).map(([r, l]) => `<option value="${r}"${r === rangeOf(id) ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <canvas></canvas>
       <div class="tip"></div>
     </div>
     <div class="stats"></div>
-    <div class="detail-body"></div></details>`;
+    <div class="models"></div>
+    <div class="apps other-tasks"></div>
+    <details><summary>Hardware &amp; sensors</summary><div class="detail-body"></div></details>
+    </div></dialog>`;
   const refs = {
     icon: $('.grip path', el), uptime: $('.uptime', el),
     activity: $('.activity', el), chart: $('.chart', el),
     apps: $('.apps', el), otherTasks: $('.other-tasks', el),
     name: $('.name', el), sub: $('.sub', el), stats: $('.stats', el), detail: $('.detail-body', el),
-    details: $('details', el), canvas: $('canvas', el), tip: $('.tip', el),
+    details: $('dialog', el), heading: $('h3', el), scroll: $('.detail-scroll', el),
+    models: $('.models', el), canvas: $('canvas', el), tip: $('.tip', el),
     cpu: $('.m-cpu', el), gpu: $('.m-gpu', el), mem: $('.m-mem', el), heat: $('.heat', el),
     hover: null,
   };
   $('.menu-btn', el).addEventListener('click', e => openMenu(e, id));
   $('.grip', el).addEventListener('pointerdown', e => startDrag(e, id));
-  refs.details.addEventListener('toggle', () => updateCard(id));
+  $('.show-details', el).addEventListener('click', () => {
+    refs.details.showModal();
+    refs.scroll.scrollTop = 0;
+    updateCard(id);
+  });
+  $('.detail-head button', el).addEventListener('click', () => refs.details.close());
+  refs.details.addEventListener('click', e => {
+    if (e.target !== refs.details) return;
+    const r = refs.details.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) refs.details.close();
+  });
+  refs.details.addEventListener('close', () => {
+    refs.hover = null;
+    if (cards.get(id)?.el === el) updateCard(id);
+  });
   const canvas = refs.canvas;
   canvas.addEventListener('mousemove', e => { const r = canvas.getBoundingClientRect(); refs.hover = (e.clientX - r.left) / r.width; drawChart(id); });
   canvas.addEventListener('mouseleave', () => { refs.hover = null; drawChart(id); });
@@ -565,6 +604,8 @@ function updateCard(id) {
   el.classList.toggle('offline', !d.online);
   refs.name.textContent = d.name || d.hostname || id;
   refs.name.title = d.hostname || '';
+  refs.heading.textContent = refs.name.textContent;
+  refs.details.setAttribute('aria-label', refs.name.textContent + ' details');
   const status = d.online ? (L.uptime ? 'up ' + fmtUptime(L.uptime) : 'online') : 'offline · last seen ' + (d.lastSeen ? ago(d.lastSeen) : 'never');
   refs.sub.textContent = [d.os || d.platform, status, versionLabel(d)].filter(Boolean).join(' · ');
 
@@ -579,11 +620,11 @@ function updateCard(id) {
   const apps = d.online ? L.apps : null;
   refs.apps.innerHTML = topApps(apps?.slice(0, 3));
   // Keep one chart and range selector, even as app telemetry comes and goes.
-  if (!apps?.length) {
+  if (!apps?.length && !refs.details.open) {
     if (refs.chart.parentNode !== refs.activity) refs.activity.append(refs.chart);
     drawChart(id);
-  } else if (refs.chart.parentNode !== refs.details) {
-    refs.details.insertBefore(refs.chart, refs.stats);
+  } else if (refs.chart.parentNode !== refs.scroll) {
+    refs.scroll.insertBefore(refs.chart, refs.stats);
   }
   const warnings = [heatWarning('CPU', cpu.temp), heatWarning('GPU', g.temp)].filter(Boolean);
   refs.heat.innerHTML = warnings.join(' · ');
@@ -591,19 +632,25 @@ function updateCard(id) {
   if (!refs.details.open) return;
   refs.otherTasks.innerHTML = topApps([...(apps || []).slice(3), ...(L.otherTasks || [])], true);
   const stats = [];
-  stats.push(stat('CPU', esc(shortCpu(cpu.name)) + (cpu.clockMHz ? ` · ${(cpu.clockMHz / 1000).toFixed(2)} GHz` : '')));
-  if (gpus.length) stats.push(stat('GPU', esc(shortGpu(g.name)) + (g.power != null ? ` · ${Math.round(g.power)} W` : '')));
-  if (mem.total) stats.push(stat('Memory', memPair(mem.used, mem.total)));
-  if (cpu.temp != null) stats.push(stat('CPU temp', fmtTemp(cpu.temp) + (cpu.tempSource === 'acpi' ? ' · ACPI' : '')));
-  if (g.memTotal) stats.push(stat('VRAM', `${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal, 0)}`, g.memUsed / g.memTotal * 100, 'var(--gpu)'));
-  const disks = L.disks || [];
-  const sys = disks.find(x => x.name === 'C:' || x.name === '/') || disks[0];
-  if (sys) stats.push(stat('Disk ' + esc(sys.name), `${fmtBytes(sys.used, 0)} / ${fmtBytes(sys.total, 0)}`, sys.used / sys.total * 100));
+  const hardware = (label, name, temp, extra) =>
+    stat([label, temp != null ? fmtTemp(temp) : '', extra].filter(Boolean).join(' · '), esc(name));
+  stats.push(hardware('CPU' + (cpu.tempSource === 'acpi' ? ' (ACPI)' : ''), shortCpu(cpu.name), cpu.temp,
+    cpu.clockMHz ? (cpu.clockMHz / 1000).toFixed(2) + ' GHz' : ''));
+  if (gpus.length) stats.push(hardware(gpus.length > 1 ? 'GPU 0' : 'GPU', shortGpu(g.name), g.temp,
+    g.power != null ? Math.round(g.power) + ' W' : ''));
+  if (mem.total) stats.push(stat('Memory', memPair(mem.used, mem.total), mem.used / mem.total * 100, 'var(--mem)'));
+  if (g.memTotal) stats.push(stat('VRAM', memPair(g.memUsed, g.memTotal), g.memUsed / g.memTotal * 100, 'var(--gpu)'));
+  for (const disk of L.disks || []) {
+    const label = disk.label ? disk.name + ' · ' + disk.label : disk.name;
+    stats.push(stat('Disk ' + esc(label), memPair(disk.used, disk.total) + ' · ' + fmtPct(disk.used / disk.total * 100), disk.used / disk.total * 100));
+  }
   if (L.net) stats.push(stat('Network', `↓ ${fmtRate(L.net.rx)} &nbsp;↑ ${fmtRate(L.net.tx)}`));
   if (L.diskIO) stats.push(stat('Disk I/O', `R ${fmtRate(L.diskIO.read)} &nbsp;W ${fmtRate(L.diskIO.write)}`));
   refs.stats.innerHTML = stats.join('');
 
+  refs.models.innerHTML = L.ai?.length ? aiHtml(L.ai) : '';
   refs.detail.innerHTML = detailHtml(L);
+  refs.detail.parentElement.hidden = !refs.detail.innerHTML;
   drawChart(id);
 }
 
@@ -637,7 +684,7 @@ function aiHtml(ai) {
   return `<div class="section"><h4>Loaded models</h4>${body}</div>`;
 }
 function detailHtml(L) {
-  let h = aiHtml(L.ai);
+  let h = '';
   for (const [i, g] of (L.gpus || []).entries()) {
     const rows = [['Model', esc(g.name)], ['Load', fmtPct(g.usage)], ['Temperature', fmtTemp(g.temp)]];
     if (g.memTotal) rows.push(['VRAM', `${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal, 0)}`]);
@@ -645,9 +692,6 @@ function detailHtml(L) {
     if (g.clockMHz != null) rows.push(['Core clock', `${Math.round(g.clockMHz)} MHz`]);
     if (g.fan != null) rows.push(['Fan', fmtPct(g.fan)]);
     h += `<div class="section gpu-block"><h4>GPU ${(L.gpus.length > 1) ? i : ''}</h4><div class="kv">${rows.map(r => `<span>${r[0]}</span><span>${r[1]}</span>`).join('')}</div></div>`;
-  }
-  if (L.disks?.length) {
-    h += `<div class="section"><h4>Drives</h4>` + L.disks.map(d => stat(esc(d.name + (d.label ? ' · ' + d.label : '')), `${fmtBytes(d.used, 0)} / ${fmtBytes(d.total, 0)} · ${fmtPct(d.used / d.total * 100)}`, d.used / d.total * 100)).join('<div style="height:8px"></div>') + '</div>';
   }
   if (L.temps?.length) {
     h += `<div class="section"><h4>Temperature sensors</h4><div class="kv">${L.temps.map(t => `<span title="${esc(t.parent)}">${esc(t.name)}</span><span>${fmtTemp(t.value)}</span>`).join('')}</div></div>`;
@@ -658,7 +702,7 @@ function detailHtml(L) {
   if (!L.offline && !L.temps?.length && L.platform === 'windows' && L.cpu?.temp == null) {
     h += `<div class="section hint">CPU temperature, fans and motherboard sensors appear here if <b>LibreHardwareMonitor</b> is running on this PC.</div>`;
   }
-  return h || '<div class="section hint">No data yet.</div>';
+  return h;
 }
 
 // ---------- chart (one axis, 0–100%) ----------
@@ -1119,6 +1163,7 @@ const hv = { id: null, range: store.get('hvRange') || '6h', from: 0, to: 0, zoom
 if (!HV_RANGES[hv.range]) hv.range = '6h';
 
 function route() {
+  $('.device-details[open]')?.close();
   const m = location.hash.match(/^#\/history\/(.+)$/);
   if (m) { closeAdvanced(); openHistory(decodeURIComponent(m[1])); }
   else {

@@ -140,11 +140,14 @@ const browsers = [
   await go('', 5000);
   await resize(430);   // just the row of cards
   await shot('dashboard');
-  // One card with Details open: sensors and the AI models loaded on the GPU.
-  await resize(1800);
-  await evaluate(`document.querySelector('.card[data-id="spark"] details').open = true`);
-  await shot('card-details', '.card[data-id="spark"]');
+  // Opening Details must leave every dashboard card in place.
   await resize(H);
+  const bounds = async () => (await evaluate(`JSON.stringify([...document.querySelectorAll('.card')].map(c => c.getBoundingClientRect()))`)).result.value;
+  const before = await bounds();
+  await evaluate(`document.querySelector('.card[data-id="spark"] .show-details').click()`);
+  await shot('card-details', '.device-details[open]');
+  if (before !== await bounds()) throw new Error('Opening Details shifted the dashboard');
+  await evaluate(`document.querySelector('.device-details[open]').close()`);
   await go('#/history/spark', 4000);
   await shot('history');
   await go('#/advanced', 4000);
