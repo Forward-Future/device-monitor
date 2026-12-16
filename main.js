@@ -30,7 +30,7 @@ const TRAY_ICON = path.join(__dirname, 'build', IS_MAC ? 'trayTemplate.png' : 't
 const AGENT_DIR = path.join(__dirname, 'agent').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 
 let win = null, tray = null, hub = null, agent = null, updater = null, quitting = false;
-let clientTrust = null;
+let clientTrust = null, dashboardSession;
 const IS_WIN = process.platform === 'win32';
 // Public half of the release key (see build/release.js); without it, updates are disabled.
 const UPDATE_KEY = (() => { try { return fs.readFileSync(path.join(__dirname, 'build', 'update-key.pub.pem'), 'utf8'); } catch { return null; } })();
@@ -94,7 +94,7 @@ function offlineFor(e, repair) {
   win.loadFile(path.join(__dirname,'app','offline.html'), {query:{hub:e.base,repair:repair ? '1' : '0'}}).catch(() => {});
 }
 function dashboardProtocol() {
-  protocol.handle('dmapp', async request => {
+  dashboardSession.protocol.handle('dmapp', async request => {
     const u = new URL(request.url);
     if (u.host !== 'dashboard') return new Response(null, { status: 403 });
     if (request.method === 'GET' && u.pathname === '/') {
@@ -229,6 +229,7 @@ function createWindow({ show }) {
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 24 } }
       : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0d0d0d', symbolColor: '#c3c2b7', height: 64 } }),
     webPreferences: {
+      session: dashboardSession,
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false,
     },
@@ -256,7 +257,10 @@ function createWindow({ show }) {
     }
   });
   // A downloaded update waits while the window is on screen; closing it to the tray lets it install.
-  win.on('hide', () => { session.defaultSession.flushStorageData(); setTimeout(() => updater?.maybeInstall(), 1500); });
+  win.on('hide', () => {
+    if (dashboardSession.isPersistent()) dashboardSession.flushStorageData();
+    setTimeout(() => updater?.maybeInstall(), 1500);
+  });
   // The window only ever shows the app's own pages or the configured dashboard; anything else
   // (links, redirects, popups) goes to the default browser, and only if it's a web URL.
   win.webContents.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: 'deny' }; });
@@ -426,9 +430,9 @@ handle('dm:quit', async () => { if (await confirmNative('Quit Device Monitor and
 
 // ---------------------------------------------------------------------------
 async function clearLegacyCookies() {
-  for (const c of await session.defaultSession.cookies.get({ name: 'dm_key' })) {
+  for (const c of await dashboardSession.cookies.get({ name: 'dm_key' })) {
     const host = c.domain?.replace(/^\./, '');
-    if (host) await session.defaultSession.cookies.remove((c.secure ? 'https://' : 'http://') + host + (c.path || '/'), 'dm_key').catch(() => {});
+    if (host) await dashboardSession.cookies.remove((c.secure ? 'https://' : 'http://') + host + (c.path || '/'), 'dm_key').catch(() => {});
   }
 }
 
@@ -448,12 +452,16 @@ if (!app.requestSingleInstanceLock()) {
       if (settings.mode === 'client') { settings.mode = null; delete settings.hubUrl; delete settings.enrollment; }
       saveSettings();
     }
+    // The native dashboard authenticates through the main process and saves
+    // preferences in settings.json. Opening a persistent cookie store on macOS
+    // needlessly requests Keychain access again after each ad-hoc update.
+    dashboardSession = IS_MAC ? session.fromPartition('dashboard') : session.defaultSession;
     dashboardProtocol();
     // Up to 1.2.3 the sign-in entry launched with --hidden; re-register it with the current args.
     if (app.isPackaged && IS_WIN && app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin) setStartup(true);
     // The dashboard needs no browser permissions (camera, location, notifications…).
-    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    dashboardSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    dashboardSession.setPermissionCheckHandler(() => false);
     const trayImage = nativeImage.createFromPath(TRAY_ICON);
     if (IS_MAC) trayImage.setTemplateImage(true);
     tray = new Tray(trayImage);
@@ -495,13 +503,16 @@ if (!app.requestSingleInstanceLock()) {
     const atLogin = process.argv.includes('--startup') || (IS_MAC && app.getLoginItemSettings().wasOpenedAtLogin);
     const hidden = process.argv.includes('--hidden') || (atLogin && settings.startMinimized === true);
     createWindow({ show: !(hidden && settings.mode) });
-    // Legacy cookies are no longer accepted. A delayed cookie store or Keychain
-    // prompt must never block the hub, local agent or menu bar on first launch.
-    clearLegacyCookies().catch(() => console.warn('Legacy cookie cleanup deferred'));
+    // Never open the old macOS cookie database, even to clean it up.
+    // Legacy dm_key cookies are rejected by the hub.
+    if (dashboardSession.isPersistent()) {
+      clearLegacyCookies().catch(() => console.warn('Legacy cookie cleanup deferred'));
+    }
   });
   app.on('before-quit', () => {
     quitting = true; updater?.stop(); stopServices();
-    rememberWindow(); session.defaultSession.flushStorageData();
+    rememberWindow();
+    if (dashboardSession?.isPersistent()) dashboardSession.flushStorageData();
     try { if (settingsFile) saveSettings(); } catch {}
   });
   app.on('dm-quit-for-update', () => { quitting = true; app.quit(); });
