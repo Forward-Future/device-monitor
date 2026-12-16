@@ -220,6 +220,7 @@ function startupEnabled() {
 
 // ---------------------------------------------------------------------------
 function createWindow({ show }) {
+  if (IS_MAC && !show) app.setActivationPolicy('accessory');
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 560, minHeight: 520, ...savedBounds(),
     ...(TEST.DM_WINDOW_SIZE ? (([w, h]) => ({ width: +w, height: +h }))(TEST.DM_WINDOW_SIZE.split('x')) : {}),
@@ -248,8 +249,9 @@ function createWindow({ show }) {
     if (quitting) return;
     e.preventDefault();
     win.hide();
+    if (IS_MAC) app.setActivationPolicy('accessory');
     if (!settings.trayHintShown && Notification.isSupported()) {
-      new Notification({ title: 'Device Monitor is still running', body: 'It keeps monitoring in the background. Open it from the tray icon.', icon: ICON }).show();
+      new Notification({ title: 'Device Monitor is still running', body: IS_MAC ? 'Reopen Device Monitor from the menu bar icon.' : 'It keeps monitoring in the background. Open it from the tray icon.', icon: ICON }).show();
       settings.trayHintShown = true; saveSettings();
     }
   });
@@ -279,6 +281,7 @@ function loadMain() {
 let pendingMaximize = false;
 function showWindow() {
   if (!win) return createWindow({ show: true });
+  if (IS_MAC) app.setActivationPolicy('regular');
   if (win.isMinimized()) win.restore();
   if (pendingMaximize) { pendingMaximize = false; win.maximize(); }
   win.show(); win.focus();
@@ -451,7 +454,8 @@ if (!app.requestSingleInstanceLock()) {
     const trayImage = nativeImage.createFromPath(TRAY_ICON);
     if (IS_MAC) trayImage.setTemplateImage(true);
     tray = new Tray(trayImage);
-    tray.on('click', showWindow);
+    // macOS opens the context menu on a normal click. Let the user choose Open or Quit.
+    if (!IS_MAC) tray.on('click', showWindow);
     buildTrayMenu();
     if (settings.mode) {
       try { await startServices(); } catch (e) { console.error('failed to start services', e); }

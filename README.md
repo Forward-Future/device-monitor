@@ -73,6 +73,8 @@ Progress for each device is in **Settings → Updates**, and each card shows its
 
 ## Mac
 
+Click the red close button or press **⌘W** to keep monitoring from the menu bar and remove the Dock icon. Choose **Open Device Monitor** from the menu bar icon to restore the window and Dock icon. Choose **Quit** to stop monitoring.
+
 The Mac app works like the Windows one: install it, choose **Connect to a hub**, and the Mac is registered and can view the dashboard. A Mac can also be the hub.
 
 The Mac app has to be built on macOS (or by GitHub Actions):
