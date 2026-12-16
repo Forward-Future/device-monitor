@@ -697,6 +697,7 @@ test('extra tasks accept only known providers and strip session metadata', () =>
 test('hub retries incomplete Tailscale discovery and only accepts its verified hostname',async t=>{
   let reads=0;
   const ts=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    assert.equal(opts.env.TAILSCALE_BE_CLI,'1');
     const host='studio.tail.ts.net';
     if(++reads===1) return cb(new Error('timeout'),'','');
     const value=args[0]==='serve'?{Web:{[host+':7777']:{Handlers:{'/':{Proxy:'http://127.0.0.1:7777'}}}}}:

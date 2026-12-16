@@ -26,7 +26,10 @@ function run(args, timeout = 8000) {
   const c = cli();
   if (!c) return Promise.resolve({ ok: false, out: '', err: 'not installed' });
   const [exe, pre] = c;
-  return new Promise(resolve => execFile(exe, pre.concat(args), { timeout, windowsHide: true, maxBuffer: 4 << 20 },
+  // launchd has no terminal. Without this, the Mac app can exit 0 with a GUI error
+  // on stdout instead of returning the requested status or Serve configuration.
+  const env = process.platform === 'darwin' ? { ...process.env, TAILSCALE_BE_CLI: '1' } : process.env;
+  return new Promise(resolve => execFile(exe, pre.concat(args), { env, timeout, windowsHide: true, maxBuffer: 4 << 20 },
     (e, out, err) => resolve({ ok: !e, out: String(out || ''), err: String(err || (e && e.message) || '') })));
 }
 

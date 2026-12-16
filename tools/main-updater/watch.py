@@ -69,7 +69,7 @@ def baseline():
     if cli.exists() or shutil.which("tailscale"):
         routes = json.loads(sp.check_output(
             [cli if cli.exists() else "tailscale", "serve", "status", "--json"],
-            timeout=15, text=True
+            timeout=15, text=True, env=dict(os.environ, TAILSCALE_BE_CLI="1")
         ))
         for host, site in (routes.get("Web") or {}).items():
             proxy = site.get("Handlers", {}).get("/", {}).get("Proxy", "")

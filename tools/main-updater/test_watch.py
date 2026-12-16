@@ -19,6 +19,15 @@ class HealthTests(unittest.TestCase):
         self.assertTrue(watch.recovered(before, expected, 100000, 107000))
         self.assertFalse(watch.recovered(before, expected, 100000, 140000))
 
+    def test_background_serve_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(watch, "data", Path(tmp)), \
+                patch("watch.shutil.which", return_value="tailscale"), \
+                patch("watch.sp.check_output") as command:
+            (Path(tmp) / "settings.json").write_text('{"mode":"host"}')
+            command.return_value = '{"Web":{"studio.tail.ts.net:7777":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:7777"}}}}}'
+            self.assertIn("https://studio.tail.ts.net:7777/api/info", watch.baseline()[1])
+            self.assertEqual(command.call_args.kwargs["env"]["TAILSCALE_BE_CLI"], "1")
+
     def test_failed_health_check_rolls_back(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(watch, "root", Path(tmp)), \
                 patch.multiple(watch, running=lambda: True, run=lambda *args: "hidden",
