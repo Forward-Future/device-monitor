@@ -145,9 +145,11 @@ const browsers = [
     const cards = [...document.querySelectorAll('.card')].map(c =>
       [c.querySelector('.name').textContent, ...[...c.querySelectorAll('.metric strong')].map(m => m.textContent)]);
     document.querySelector('#simpleBtn').click();
-    const rows = [...document.querySelectorAll('.simple-list tbody tr')].map(r => [...r.cells].map(c => c.textContent));
+    const rows = [...document.querySelectorAll('.simple-list tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim()));
+    const charts = document.querySelectorAll('.simple-list svg path:first-child');
+    const trends = [...charts].filter(p => p.getAttribute('d')?.includes('L'));
     document.querySelector('#simpleBtn').click();
-    return cards.length > 0 && JSON.stringify(rows) === JSON.stringify(cards);
+    return charts.length === cards.length * 3 && trends.length > 0 && cards.length > 0 && JSON.stringify(rows) === JSON.stringify(cards);
   })()`);
   if (!match.result?.value) throw new Error('Simple view differs from cards');
   // Opening Details must leave every dashboard card in place.

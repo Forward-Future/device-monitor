@@ -342,7 +342,17 @@
     background: linear-gradient(155deg,#1d1e22,#17181b 70%); border: 1px solid var(--border);
     border-radius: 14px; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
   .simple-list :is(th, td) { padding: 12px 18px; }
-  .simple-list th:first-child { width: 40%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .simple-list th:first-child { width: 31%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .simple-list td { padding-block: 8px; }
+  .simple-list .reading { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  .reading svg { width: min(100%, 145px); min-width: 0; height: 28px; color: var(--c); }
+  .reading span { flex: 0 0 4.5ch; }
+  @media (max-width: 680px) {
+    .simple-list :is(th, td) { padding-inline: 7px; }
+    .simple-list .reading { flex-direction: column-reverse; align-items: flex-end; gap: 2px; }
+    .reading span { flex: none; }
+    .reading svg { height: 20px; }
+  }
   .simple-list th { font-weight: 600; }
   .simple-list thead { color: var(--text-secondary); font-size: 13px; background: #ffffff04; }
   .simple-list thead th:not(:first-child)::before { content: ""; display: inline-block; width: 7px; height: 7px;
@@ -740,6 +750,7 @@ function detailHtml(L) {
 // ---------- chart (one axis, 0–100%) ----------
 const SERIES = [['cpu', 'CPU', '--cpu'], ['gpu', 'GPU', '--gpu'], ['mem', 'Memory', '--mem']];
 function drawChart(id) {
+  if (simpleRows.has(id)) return drawSparklines(id);
   const d = devices.get(id), c = cards.get(id); if (!d || !c) return;
   if (!c.refs.details.open && c.refs.chart.parentNode !== c.refs.activity) return;
   const { canvas, tip, hover } = c.refs;
@@ -882,15 +893,40 @@ const memoryPercent = mem => mem?.total && mem.used != null ? mem.used / mem.tot
 const simpleRows = new Map();
 let simpleView = store.get('simpleView') === '1';
 
+// Use the same history, time range and offline gaps as each device's full chart.
+function drawSparklines(id) {
+  const row = simpleRows.get(id);
+  const { points = [], resolution = 2000 } = series.get(id) || {};
+  const span = RANGE_MS[rangeOf(id)], start = Date.now() - span;
+  const gap = Math.max(10000, resolution * 3);
+  SERIES.forEach(([key], i) => {
+    const svg = row.cells[i + 1].querySelector('svg');
+    let path = '', prev = null, end = '';
+    for (const sample of points) {
+      if (sample.t < start || sample[key] == null) { prev = null; continue; }
+      const x = 3 + 144 * (sample.t - start) / span;
+      const y = 25 - 22 * Math.max(0, Math.min(100, sample[key])) / 100;
+      end = x.toFixed(2) + ' ' + y.toFixed(2);
+      path += (prev == null || sample.t - prev > gap ? 'M' : 'L') + end;
+      prev = sample.t;
+    }
+    svg.firstElementChild.setAttribute('d', path);
+    svg.lastElementChild.setAttribute('d', end ? 'M' + end + 'h0' : '');
+  });
+}
+
 function updateSimpleRow(d) {
   const row = simpleRows.get(d.id);
   const { cpu, gpus, memory } = d.latest || {};
   const name = d.name || d.hostname || d.id;
   row.cells[0].title = name;
   row.cells[0].textContent = name;
-  row.cells[1].textContent = fmtPct(cpu?.usage);
-  row.cells[2].textContent = fmtPct(gpus?.[0]?.usage);
-  row.cells[3].textContent = fmtPct(memoryPercent(memory));
+  [cpu?.usage, gpus?.[0]?.usage, memoryPercent(memory)].forEach((value, i) => {
+    const cell = row.cells[i + 1];
+    cell.querySelector('span').textContent = fmtPct(value);
+    cell.querySelector('svg').style.visibility = value == null ? 'hidden' : '';
+  });
+  drawSparklines(d.id);
 }
 
 function renderSimpleList(grid, online) {
@@ -900,7 +936,9 @@ function renderSimpleList(grid, online) {
   const body = $('tbody', grid);
   for (const d of online) {
     const row = body.insertRow();
-    row.innerHTML = '<th scope="row"></th><td></td><td></td><td></td>';
+    row.innerHTML = '<th scope="row"></th>' + SERIES.map(([, label, color]) =>
+      `<td><div class="reading" style="--c:var(${color})" title="${label} · ${RANGE_LABEL[rangeOf(d.id)]}">
+        <svg viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.7" vector-effect="non-scaling-stroke"/><path stroke-width="4" vector-effect="non-scaling-stroke"/></svg><span></span></div></td>`).join('');
     simpleRows.set(d.id, row);
     updateSimpleRow(d);
   }
