@@ -148,6 +148,22 @@ const browsers = [
     const rows = [...document.querySelectorAll('.simple-list tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim()));
     const charts = document.querySelectorAll('.simple-list svg path:first-child');
     const trends = [...charts].filter(p => p.getAttribute('d')?.includes('L'));
+    const table = document.querySelector('.simple-list');
+    const gpu = table.tHead.rows[0].cells[2].querySelector('button');
+    for (const direction of ['descending', 'ascending']) {
+      gpu.click();
+      const sorted = Array.from(table.tBodies[0].rows, row => row.cells[2].textContent.trim());
+      if (gpu.parentElement.getAttribute('aria-sort') !== direction || sorted.pop() !== '–') return false;
+      const sign = direction === 'descending' ? -1 : 1;
+      if (sorted.some((value, i) => i && sign * (parseInt(value) - parseInt(sorted[i-1])) < 0)) return false;
+    }
+    gpu.click();
+    const first = table.tBodies[0].rows[0];
+    first.click();
+    const dialog = document.querySelector('.device-details[open]');
+    if (!dialog || dialog.querySelector('h3').textContent !== first.cells[0].textContent) return false;
+    dialog.close();
+    if (document.querySelector('#simpleRange').options.length !== 4) return false;
     document.querySelector('#simpleBtn').click();
     return charts.length === cards.length * 3 && trends.length > 0 && cards.length > 0 && JSON.stringify(rows) === JSON.stringify(cards);
   })()`);

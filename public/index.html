@@ -358,7 +358,24 @@
   .simple-list thead th:not(:first-child)::before { content: ""; display: inline-block; width: 7px; height: 7px;
     margin-right: 6px; vertical-align: 2px; border-radius: 2px; background: var(--c); }
   .simple-list tbody :is(th, td) { border-top: 1px solid var(--border); }
-  .simple-list tbody tr:hover { background: #ffffff05; }
+  .simple-list button { background: none; border: 0; padding: 0; font: inherit; }
+  .simple-list button:hover { color: #fff; }
+  .simple-list th[aria-sort="ascending"] button::after { content: " ↑"; color: var(--accent); }
+  .simple-list th[aria-sort="descending"] button::after { content: " ↓"; color: var(--accent); }
+  .simple-list tbody tr { cursor: pointer; }
+  .simple-list tbody tr:is(:hover, :focus-within) { background: #ffffff08; }
+  .simple-list tbody button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  .simple-list .warm { color: #ffa75e; font-weight: 600; }
+  .simple-list .hot { color: #ff7171; font-weight: 600; }
+  .list-controls { display: flex; justify-content: space-between; align-items: center; }
+  #simpleRange { font: inherit; font-weight: 500; color: var(--text-secondary); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; cursor: pointer; }
+  #simpleTip { position: fixed; z-index: 6; }
+  @media (max-width: 420px) {
+    .simple-list thead th { padding-inline: 2px; font-size: 11px; }
+    #simpleRange { padding: 1px 0; font-size: 11px; }
+    .simple-list th[aria-sort] button::after { display: inline-block; width: 8px; }
+  }
   @media (max-width: 520px) {
     .simple-list :is(th, td) { padding: 10px 6px; }
     .simple-list th:first-child { width: 36%; padding-left: 10px; }
@@ -392,6 +409,7 @@
   <a class="btn primary" id="legacyLink" target="_blank" rel="noopener">Download update</a>
 </div>
 <main id="grid"></main>
+<div class="tip" id="simpleTip"></div>
 <section id="historyView" hidden>
   <div class="hv-bar">
     <a class="btn" href="#/">← Dashboard</a>
@@ -494,7 +512,7 @@ if (!nativeDashboard && !sessionStorage.getItem('dm.session')) {
 const $ = (s, el = document) => el.querySelector(s);
 // Preferences live in browser storage; the desktop app keeps a copy too, so they survive the app
 // reaching the hub at a different address (each address has its own storage).
-const PREF_KEYS = ['simpleView', 'unit', 'range', 'cardRanges', 'hvRange', 'advRange', 'setAdvOpen'];
+const PREF_KEYS = ['simpleView', 'simpleRange', 'unit', 'range', 'cardRanges', 'hvRange', 'advRange', 'setAdvOpen'];
 const store = {
   get: k => localStorage.getItem(k),
   set(k, v) { localStorage.setItem(k, v); window.deviceMonitorApp?.setPref?.(k, v); },
@@ -750,7 +768,7 @@ function detailHtml(L) {
 // ---------- chart (one axis, 0–100%) ----------
 const SERIES = [['cpu', 'CPU', '--cpu'], ['gpu', 'GPU', '--gpu'], ['mem', 'Memory', '--mem']];
 function drawChart(id) {
-  if (simpleRows.has(id)) return drawSparklines(id);
+  if (simpleRows.has(id)) drawSparklines(id);
   const d = devices.get(id), c = cards.get(id); if (!d || !c) return;
   if (!c.refs.details.open && c.refs.chart.parentNode !== c.refs.activity) return;
   const { canvas, tip, hover } = c.refs;
@@ -893,7 +911,82 @@ const memoryPercent = mem => mem?.total && mem.used != null ? mem.used / mem.tot
 const simpleRows = new Map();
 let simpleView = store.get('simpleView') === '1';
 
-// Use the same history, time range and offline gaps as each device's full chart.
+let sortColumn = -1, sortDirection = 1;
+const simpleTip = $('#simpleTip');
+const usageTimers = new Map();
+
+// Track continuous high usage from raw reports only, regardless of the chart range.
+function trackUsage(id, sample) {
+  const state = usageTimers.get(id) || {};
+  for (const [key] of SERIES) {
+    const prior = state[key];
+    const continuous = prior && sample.t >= prior.t && sample.t - prior.t <= 10000;
+    const since = threshold => sample[key] > threshold ? (continuous ? prior[threshold] ?? sample.t : sample.t) : null;
+    state[key] = { t: sample.t, 90: since(90), 95: since(95) };
+  }
+  usageTimers.set(id, state);
+}
+
+function usageLevel(id, key) {
+  const s = usageTimers.get(id)?.[key];
+  if (!s || Date.now() - s.t > 10000) return '';
+  const sustained = threshold => s[threshold] != null && s.t - s[threshold] >= 30000;
+  return sustained(95) ? 'hot' : sustained(90) ? 'warm' : '';
+}
+
+function sortRows() {
+  const table = $('.simple-list');
+  if (!table) return;
+  const body = table.tBodies[0];
+  for (const th of table.tHead.rows[0].cells) {
+    if (th.cellIndex === sortColumn) th.setAttribute('aria-sort', sortDirection === 1 ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  }
+  const rows = [...simpleRows.values()];
+  if (sortColumn >= 0) rows.sort((a, b) => {
+    const x = a.values[sortColumn], y = b.values[sortColumn];
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return sortDirection * (sortColumn ? x - y : x.localeCompare(y, undefined, { numeric: true }));
+  });
+  rows.forEach((row, i) => { if (body.rows[i] !== row) body.insertBefore(row, body.rows[i]); });
+}
+
+function openSimpleDetails(id) {
+  const { el, refs } = createCard(id);
+  // Keep the modal outside the table so a device list refresh cannot dismiss it.
+  document.body.append(refs.details);
+  const range = document.createElement('span');
+  range.textContent = RANGE_LABEL[simpleRange] || 'last 24 hours';
+  range.style.marginLeft = 'auto';
+  $('.range-sel', refs.details).replaceWith(range);
+  refs.details.addEventListener('close', () => {
+    if (cards.get(id)?.el === el) cards.delete(id);
+    refs.details.remove();
+  }, { once: true });
+  refs.details.showModal();
+  updateCard(id);
+}
+
+function hideSimpleTip() { simpleTip.style.display = 'none'; }
+function showSample(e, id, key, label) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const span = RANGE_MS[simpleRange];
+  const time = Date.now() - span + span * ((e.clientX - rect.left) / rect.width * 150 - 3) / 144;
+  const data = series.get(id);
+  let nearest, distance = Infinity;
+  for (const point of data?.points || []) {
+    const delta = Math.abs(point.t - time);
+    if (point[key] != null && delta < distance) { nearest = point; distance = delta; }
+  }
+  if (!nearest || distance > Math.max(10000, data.resolution * 2, span * 0.025)) return hideSimpleTip();
+  simpleTip.textContent = label + ' ' + Number(nearest[key].toFixed(2)) + '% · ' + new Date(nearest.t).toLocaleString();
+  simpleTip.style.display = 'block';
+  simpleTip.style.left = Math.max(4, Math.min(innerWidth - simpleTip.offsetWidth - 4, e.clientX - simpleTip.offsetWidth / 2)) + 'px';
+  simpleTip.style.top = Math.max(4, e.clientY - simpleTip.offsetHeight - 12) + 'px';
+}
+addEventListener('scroll', hideSimpleTip);
+addEventListener('blur', hideSimpleTip);
+
 function drawSparklines(id) {
   const row = simpleRows.get(id);
   const { points = [], resolution = 2000 } = series.get(id) || {};
@@ -901,6 +994,9 @@ function drawSparklines(id) {
   const gap = Math.max(10000, resolution * 3);
   SERIES.forEach(([key], i) => {
     const svg = row.cells[i + 1].querySelector('svg');
+    const value = row.cells[i + 1].querySelector('span');
+    value.className = usageLevel(id, key);
+    value.title = value.className ? 'Above ' + (value.className === 'hot' ? 95 : 90) + '% for at least 30 seconds' : '';
     let path = '', prev = null, end = '';
     for (const sample of points) {
       if (sample.t < start || sample[key] == null) { prev = null; continue; }
@@ -920,28 +1016,57 @@ function updateSimpleRow(d) {
   const { cpu, gpus, memory } = d.latest || {};
   const name = d.name || d.hostname || d.id;
   row.cells[0].title = name;
-  row.cells[0].textContent = name;
-  [cpu?.usage, gpus?.[0]?.usage, memoryPercent(memory)].forEach((value, i) => {
+  $('button', row).textContent = name;
+  row.values = [name, cpu?.usage, gpus?.[0]?.usage, memoryPercent(memory)];
+  row.values.slice(1).forEach((value, i) => {
     const cell = row.cells[i + 1];
     cell.querySelector('span').textContent = fmtPct(value);
     cell.querySelector('svg').style.visibility = value == null ? 'hidden' : '';
   });
-  drawSparklines(d.id);
+  if (cards.get(d.id)?.refs.details.open) updateCard(d.id);
+  else drawSparklines(d.id);
 }
 
 function renderSimpleList(grid, online) {
   grid.innerHTML = `<table class="simple-list" aria-label="Online devices">
-    <thead><tr><th>Name</th><th style="--c:var(--cpu)">CPU</th><th style="--c:var(--gpu)">GPU</th><th style="--c:var(--mem)">Memory</th></tr></thead>
-    <tbody></tbody></table>`;
+    <thead><tr><th><div class="list-controls"><button>Name</button>
+      <select id="simpleRange" aria-label="Chart range for all devices" title="Chart range for all devices">
+        ${Object.keys(RANGE_MS).map(r => `<option${simpleRange === r ? ' selected' : ''}>${r}</option>`).join('')}
+      </select></div></th>
+      ${SERIES.map(([,label,color]) => `<th style="--c:var(${color})"><button>${label}</button></th>`).join('')}
+    </tr></thead><tbody></tbody></table>`;
   const body = $('tbody', grid);
+  $('#simpleRange').onchange = e => {
+    simpleRange = e.target.value;
+    store.set('simpleRange', simpleRange);
+    series.clear();
+    for (const id of simpleRows.keys()) drawSparklines(id);
+    loadAllSeries(false);
+  };
+  grid.querySelectorAll('thead button').forEach((btn, i) => {
+    btn.onclick = () => {
+      const initial = i === 0 ? 1 : -1;
+      if (sortColumn !== i) { sortColumn = i; sortDirection = initial; }
+      else if (sortDirection === initial) sortDirection *= -1;
+      else sortColumn = -1;
+      sortRows();
+    };
+  });
+  body.onmouseleave = () => { if (sortColumn > 0 && !body.matches(':focus-within')) sortRows(); };
   for (const d of online) {
     const row = body.insertRow();
-    row.innerHTML = '<th scope="row"></th>' + SERIES.map(([, label, color]) =>
-      `<td><div class="reading" style="--c:var(${color})" title="${label} · ${RANGE_LABEL[rangeOf(d.id)]}">
+    row.innerHTML = '<th scope="row"><button aria-haspopup="dialog"></button></th>' + SERIES.map(([, label, color]) =>
+      `<td><div class="reading" style="--c:var(${color})">
         <svg viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.7" vector-effect="non-scaling-stroke"/><path stroke-width="4" vector-effect="non-scaling-stroke"/></svg><span></span></div></td>`).join('');
+    row.onclick = () => { hideSimpleTip(); openSimpleDetails(d.id); };
+    row.querySelectorAll('svg').forEach((svg, i) => {
+      svg.onmousemove = e => showSample(e, d.id, SERIES[i][0], SERIES[i][1]);
+      svg.onmouseleave = hideSimpleTip;
+    });
     simpleRows.set(d.id, row);
     updateSimpleRow(d);
   }
+  sortRows();
 }
 
 function syncSimpleButton() {
@@ -953,9 +1078,13 @@ function syncSimpleButton() {
 
 $('#simpleBtn').addEventListener('click', () => {
   if (drag) return;
+  const previous = new Map([...devices.keys()].map(id => [id, rangeOf(id)]));
   simpleView = !simpleView || !$('#historyView').hidden || !$('#advView').hidden;
   store.set('simpleView', simpleView ? '1' : '0');
   if (!$('#historyView').hidden || !$('#advView').hidden) location.hash = '#/';
+  for (const [id, range] of previous) {
+    if (range !== rangeOf(id)) { series.delete(id); loadSeries(id); }
+  }
   cards.clear();
   $('#grid').replaceChildren();
   renderGrid();
@@ -963,12 +1092,13 @@ $('#simpleBtn').addEventListener('click', () => {
 });
 
 function renderGrid() {
+  hideSimpleTip();
   simpleRows.clear();
   const grid = $('#grid');
   const list = [...devices.values()].sort((a, b) => ((a.order ?? 1e9) - (b.order ?? 1e9)) || (a.name || '').localeCompare(b.name || ''));
   const online = list.filter(d => d.online);
   // Offline devices leave the grid for the compact list below it; they get a fresh card when they're back.
-  for (const [id, c] of cards) if (!devices.get(id)?.online && drag?.id !== id) { c.el.remove(); cards.delete(id); }
+  for (const [id, c] of cards) if (!devices.get(id)?.online && drag?.id !== id) { if (c.refs.details.open) c.refs.details.close(); c.el.remove(); cards.delete(id); }
   if (!list.length) {
     grid.innerHTML = `<div class="empty"><h2>No devices yet</h2><p>Click the <b>+</b> button (Add device) at the top and run the command on each PC you want to monitor.</p></div>`;
   } else if (!online.length) {
@@ -1037,23 +1167,27 @@ function connect() {
   es.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.type === 'snapshot') {
-      devices.clear(); series.clear();
-      for (const d of m.devices) { devices.set(d.id, d); if (rangeOf(d.id) === '10m') series.set(d.id, { points: d.history || [], resolution: 2000 }); }
+      devices.clear(); series.clear(); usageTimers.clear();
+      for (const d of m.devices) { devices.set(d.id, d); for (const point of d.history || []) trackUsage(d.id, point); if (rangeOf(d.id) === '10m') series.set(d.id, { points: d.history || [], resolution: 2000 }); }
       renderGrid(); loadAllSeries(true);
       if (!$('#historyView').hidden) renderHvDevices();
     }
     else if (m.type === 'report') {
       const prev = devices.get(m.id);
+      trackUsage(m.id, m.sample);
       appendSample(m.id, m.sample);
       const wasOnline = prev?.online;
       devices.set(m.id, m.device);
       if (!prev || !wasOnline || !m.device.online) renderGrid();
-      else if (simpleView) updateSimpleRow(m.device);
+      else if (simpleView) {
+        updateSimpleRow(m.device);
+        if (sortColumn > 0 && !$('.simple-list tbody:hover') && !$('.simple-list tbody:focus-within')) sortRows();
+      }
       else updateCard(m.id);
       advLive();
     }
     else if (m.type === 'device') { devices.set(m.device.id, m.device); renderGrid(); if (!$('#historyView').hidden) renderHvDevices(); }
-    else if (m.type === 'removed') { devices.delete(m.id); series.delete(m.id); renderGrid(); if (hv.id === m.id && !$('#historyView').hidden) location.hash = '#/'; }
+    else if (m.type === 'removed') { devices.delete(m.id); series.delete(m.id); usageTimers.delete(m.id); renderGrid(); if (hv.id === m.id && !$('#historyView').hidden) location.hash = '#/'; }
     else if (m.type === 'update') {
       latestVersions[m.platform] = m.version; renderGrid(); checkLegacyApp();
       if (appApi?.checkForUpdates) appApi.checkForUpdates().then(renderUpdateButton).catch(() => {});
@@ -1266,11 +1400,12 @@ $('#copyBtn').addEventListener('click', e => copyFrom(e.currentTarget, '#cmd'));
 $('#copyView').addEventListener('click', e => copyFrom(e.currentTarget, '#viewUrl'));
 
 // ---------- card chart range: each card has its own (10 min / 60 min / 6 h) ----------
-const RANGE_MS = { '10m': 10 * 60e3, '1h': 60 * 60e3, '6h': 6 * 3600e3 };
+const RANGE_MS = { '10m': 10 * 60e3, '1h': 60 * 60e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
 const RANGE_LABEL = { '10m': 'last 10 min', '1h': 'last 60 min', '6h': 'last 6 hours' };
 const DEFAULT_RANGE = RANGE_MS[store.get('range')] ? store.get('range') : '10m';   // the old dashboard-wide setting
 const cardRanges = (() => { try { return JSON.parse(store.get('cardRanges')) || {}; } catch { return {}; } })();
-const rangeOf = id => RANGE_MS[cardRanges[id]] ? cardRanges[id] : DEFAULT_RANGE;
+let simpleRange = Object.hasOwn(RANGE_MS, store.get('simpleRange')) ? store.get('simpleRange') : DEFAULT_RANGE;
+const rangeOf = id => simpleView ? simpleRange : RANGE_MS[cardRanges[id]] ? cardRanges[id] : DEFAULT_RANGE;
 const series = new Map();   // id -> { points, resolution } for that card's range
 
 function setRange(id, r) {
@@ -1319,6 +1454,7 @@ const hv = { id: null, range: store.get('hvRange') || '6h', from: 0, to: 0, zoom
 if (!HV_RANGES[hv.range]) hv.range = '6h';
 
 function route() {
+  hideSimpleTip();
   $('.device-details[open]')?.close();
   const m = location.hash.match(/^#\/history\/(.+)$/);
   if (m) { closeAdvanced(); openHistory(decodeURIComponent(m[1])); }
