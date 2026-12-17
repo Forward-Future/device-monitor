@@ -200,6 +200,9 @@
   dialog { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 14px; padding: 22px; width: min(640px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,0.6); }
   dialog h3 { margin: 0 0 4px; }
+  #renameDlg { width: min(380px, calc(100vw - 24px)); }
+  #deviceName { width: 100%; margin-top: 12px; background: var(--surface-2); color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font: inherit; }
+  #renameError { color: var(--danger, #e5484d); }
   dialog p { color: var(--text-secondary); margin: 6px 0 14px; }
   .cmd { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
   .cmd code { flex: 1; background: #0b0b0b; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: 12px/1.5 Consolas, ui-monospace, monospace; word-break: break-all; user-select: all; }
@@ -390,6 +393,14 @@
 </section>
 
 
+<dialog id="renameDlg" aria-labelledby="renameTitle">
+  <form id="renameForm">
+    <h3 id="renameTitle"><label for="deviceName">Rename device</label></h3>
+    <input id="deviceName" type="text" maxlength="60" required autofocus autocomplete="off">
+    <div id="renameError" role="alert"></div>
+    <div class="dlg-foot"><span class="spacer"></span><button type="button" class="btn" id="renameCancel">Cancel</button><button type="submit" class="btn primary" id="renameSave">Save</button></div>
+  </form>
+</dialog>
 <dialog id="addDlg">
   <h3>Add a device</h3>
   <p>Pick how to add the device. Either way it shows up here within seconds and keeps reporting after restarts.</p>
@@ -969,8 +980,7 @@ function openMenu(e, id, anchor = e.currentTarget) {
     const d = devices.get(id);
     if (a === 'history') location.hash = '#/history/' + encodeURIComponent(id);
     else if (a === 'rename') {
-      const name = prompt('Device name', d.name);
-      if (name) await hubFetch('/api/devices/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+      if (d) openRename(d);
     } else if (a === 'remove') {
       if (confirm(`Remove "${d.name}"? If its agent is still running it will re-appear. To stop it, run the uninstall command on that device.`))
         await hubFetch('/api/devices/' + encodeURIComponent(id), { method: 'DELETE' });
@@ -978,6 +988,42 @@ function openMenu(e, id, anchor = e.currentTarget) {
   });
 }
 document.addEventListener('click', () => document.querySelector('.menu')?.remove());
+
+const renameDlg = $('#renameDlg'), deviceName = $('#deviceName');
+function openRename(d) {
+  renameDlg.dataset.id = d.id;
+  deviceName.value = d.name || d.hostname || d.id;
+  $('#renameError').textContent = '';
+  renameDlg.showModal();
+  deviceName.select();
+}
+$('#renameCancel').onclick = () => renameDlg.close();
+renameDlg.oncancel = e => { if (deviceName.disabled) e.preventDefault(); };
+$('#renameForm').onsubmit = async e => {
+  e.preventDefault();
+  if (deviceName.disabled) return;
+  const name = deviceName.value.trim();
+  const error = $('#renameError');
+  if (!name) {
+    error.textContent = 'Enter a device name.';
+    deviceName.focus();
+    return;
+  }
+  error.textContent = '';
+  deviceName.disabled = $('#renameSave').disabled = $('#renameCancel').disabled = true;
+  try {
+    const res = await hubFetch('/api/devices/' + encodeURIComponent(renameDlg.dataset.id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    });
+    if (!res.ok) throw new Error();
+    renameDlg.close();
+  } catch {
+    error.textContent = 'Could not save the name. Check your hub connection and try again.';
+  } finally {
+    deviceName.disabled = $('#renameSave').disabled = $('#renameCancel').disabled = false;
+    if (renameDlg.open) deviceName.focus();
+  }
+};
 
 // ---------- add device dialog ----------
 let osTab = 'win';
