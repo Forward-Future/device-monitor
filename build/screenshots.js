@@ -140,6 +140,16 @@ const browsers = [
   await go('', 5000);
   await resize(430);   // just the row of cards
   await shot('dashboard');
+  // Compare within one browser task so a live report cannot land between views.
+  const match = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.card')].map(c =>
+      [c.querySelector('.name').textContent, ...[...c.querySelectorAll('.metric strong')].map(m => m.textContent)]);
+    document.querySelector('#simpleBtn').click();
+    const rows = [...document.querySelectorAll('.simple-list tbody tr')].map(r => [...r.cells].map(c => c.textContent));
+    document.querySelector('#simpleBtn').click();
+    return cards.length > 0 && JSON.stringify(rows) === JSON.stringify(cards);
+  })()`);
+  if (!match.result?.value) throw new Error('Simple view differs from cards');
   // Opening Details must leave every dashboard card in place.
   await resize(H);
   const bounds = async () => (await evaluate(`JSON.stringify([...document.querySelectorAll('.card')].map(c => c.getBoundingClientRect()))`)).result.value;

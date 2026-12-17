@@ -338,6 +338,26 @@
   .legacy-banner span { flex: 1; min-width: 0; }
   .legacy-banner .btn { text-decoration: none; white-space: nowrap; }
   @media (max-width: 520px) { .legacy-banner { margin: 12px 12px 0; flex-wrap: wrap; } }
+  .simple-list { grid-column: 1 / -1; width: 100%; table-layout: fixed; border-spacing: 0;
+    background: linear-gradient(155deg,#1d1e22,#17181b 70%); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
+  .simple-list :is(th, td) { padding: 12px 18px; }
+  .simple-list th:first-child { width: 40%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .simple-list th { font-weight: 600; }
+  .simple-list thead { color: var(--text-secondary); font-size: 13px; background: #ffffff04; }
+  .simple-list thead th:not(:first-child)::before { content: ""; display: inline-block; width: 7px; height: 7px;
+    margin-right: 6px; vertical-align: 2px; border-radius: 2px; background: var(--c); }
+  .simple-list tbody :is(th, td) { border-top: 1px solid var(--border); }
+  .simple-list tbody tr:hover { background: #ffffff05; }
+  @media (max-width: 520px) {
+    .simple-list :is(th, td) { padding: 10px 6px; }
+    .simple-list th:first-child { width: 36%; padding-left: 10px; }
+    .simple-list thead th:not(:first-child)::before { display: none; }
+    .simple-list thead { font-size: 12px; }
+    header { gap: 5px; padding-inline: 8px; }
+    header .logo { display: none; }
+    header .summary { margin-left: 0; padding: 0; }
+  }
 </style>
 </head>
 <body>
@@ -348,6 +368,7 @@
   </div>
   <button class="summary" id="summary" aria-haspopup="true" aria-expanded="false"><span id="summaryText"></span><span class="short" id="summaryShort"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="spacer"></div>
+  <button class="btn view-btn" id="simpleBtn" title="Simple view" aria-label="Simple view" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></button>
   <button class="btn view-btn" id="historyBtn" title="History" aria-label="History" aria-pressed="false"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button>
   <button class="btn view-btn" id="advBtn" title="Advanced: power, electricity cost and usage totals" aria-label="Advanced" aria-pressed="false"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></button>
   <button class="btn primary" id="addBtn" title="Add device" aria-label="Add device"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -463,7 +484,7 @@ if (!nativeDashboard && !sessionStorage.getItem('dm.session')) {
 const $ = (s, el = document) => el.querySelector(s);
 // Preferences live in browser storage; the desktop app keeps a copy too, so they survive the app
 // reaching the hub at a different address (each address has its own storage).
-const PREF_KEYS = ['unit', 'range', 'cardRanges', 'hvRange', 'advRange', 'setAdvOpen'];
+const PREF_KEYS = ['simpleView', 'unit', 'range', 'cardRanges', 'hvRange', 'advRange', 'setAdvOpen'];
 const store = {
   get: k => localStorage.getItem(k),
   set(k, v) { localStorage.setItem(k, v); window.deviceMonitorApp?.setPref?.(k, v); },
@@ -627,7 +648,7 @@ function updateCard(id) {
     : 'M2 4h20v13H2zM12 17v3m-4 0h8');
   refs.uptime.textContent = L.uptime ? 'Up ' + fmtUptime(L.uptime) : '';
   setMetric(refs.gpu, g.usage);
-  setMetric(refs.mem, mem.total && mem.used != null ? mem.used / mem.total * 100 : null);
+  setMetric(refs.mem, memoryPercent(mem));
   const apps = d.online ? L.apps : null;
   refs.apps.innerHTML = topApps(apps?.slice(0, 3));
   // Keep one chart and range selector, even as app telemetry comes and goes.
@@ -857,7 +878,54 @@ function maybeReorder() {
   follow();
 }
 
+const memoryPercent = mem => mem?.total && mem.used != null ? mem.used / mem.total * 100 : null;
+const simpleRows = new Map();
+let simpleView = store.get('simpleView') === '1';
+
+function updateSimpleRow(d) {
+  const row = simpleRows.get(d.id);
+  const { cpu, gpus, memory } = d.latest || {};
+  const name = d.name || d.hostname || d.id;
+  row.cells[0].title = name;
+  row.cells[0].textContent = name;
+  row.cells[1].textContent = fmtPct(cpu?.usage);
+  row.cells[2].textContent = fmtPct(gpus?.[0]?.usage);
+  row.cells[3].textContent = fmtPct(memoryPercent(memory));
+}
+
+function renderSimpleList(grid, online) {
+  grid.innerHTML = `<table class="simple-list" aria-label="Online devices">
+    <thead><tr><th>Name</th><th style="--c:var(--cpu)">CPU</th><th style="--c:var(--gpu)">GPU</th><th style="--c:var(--mem)">Memory</th></tr></thead>
+    <tbody></tbody></table>`;
+  const body = $('tbody', grid);
+  for (const d of online) {
+    const row = body.insertRow();
+    row.innerHTML = '<th scope="row"></th><td></td><td></td><td></td>';
+    simpleRows.set(d.id, row);
+    updateSimpleRow(d);
+  }
+}
+
+function syncSimpleButton() {
+  const active = simpleView && $('#historyView').hidden && $('#advView').hidden;
+  $('#simpleBtn').classList.toggle('on', active);
+  $('#simpleBtn').setAttribute('aria-pressed', active);
+  $('#simpleBtn').title = active ? 'Show cards' : 'Simple view';
+}
+
+$('#simpleBtn').addEventListener('click', () => {
+  if (drag) return;
+  simpleView = !simpleView || !$('#historyView').hidden || !$('#advView').hidden;
+  store.set('simpleView', simpleView ? '1' : '0');
+  if (!$('#historyView').hidden || !$('#advView').hidden) location.hash = '#/';
+  cards.clear();
+  $('#grid').replaceChildren();
+  renderGrid();
+  syncSimpleButton();
+});
+
 function renderGrid() {
+  simpleRows.clear();
   const grid = $('#grid');
   const list = [...devices.values()].sort((a, b) => ((a.order ?? 1e9) - (b.order ?? 1e9)) || (a.name || '').localeCompare(b.name || ''));
   const online = list.filter(d => d.online);
@@ -867,6 +935,8 @@ function renderGrid() {
     grid.innerHTML = `<div class="empty"><h2>No devices yet</h2><p>Click the <b>+</b> button (Add device) at the top and run the command on each PC you want to monitor.</p></div>`;
   } else if (!online.length) {
     grid.innerHTML = `<div class="empty small">All devices are offline.</div>`;
+  } else if (simpleView) {
+    renderSimpleList(grid, online);
   } else {
     $('.empty', grid)?.remove();
     online.forEach((d, i) => { const c = cards.get(d.id) || createCard(d.id); if (!drag && grid.children[i] !== c.el) grid.insertBefore(c.el, grid.children[i] || null); updateCard(d.id); });
@@ -939,7 +1009,9 @@ function connect() {
       appendSample(m.id, m.sample);
       const wasOnline = prev?.online;
       devices.set(m.id, m.device);
-      if (!prev || !wasOnline) renderGrid(); else updateCard(m.id);
+      if (!prev || !wasOnline || !m.device.online) renderGrid();
+      else if (simpleView) updateSimpleRow(m.device);
+      else updateCard(m.id);
       advLive();
     }
     else if (m.type === 'device') { devices.set(m.device.id, m.device); renderGrid(); if (!$('#historyView').hidden) renderHvDevices(); }
@@ -1216,6 +1288,7 @@ function route() {
     closeHistory();
     if (location.hash === '#/advanced') openAdvanced(); else closeAdvanced();
   }
+  syncSimpleButton();
   for (const [btn, view] of [['#historyBtn', '#historyView'], ['#advBtn', '#advView']]) {
     const on = !$(view).hidden;
     $(btn).classList.toggle('on', on); $(btn).setAttribute('aria-pressed', on);
