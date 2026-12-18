@@ -27,7 +27,7 @@ Move-Item -LiteralPath $stage -Destination $agentFile -Force
 $vbs = Join-Path $dir 'start-agent.vbs'
 @"
 CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""$dir\agent.ps1""", 0, False
-"@ | Set-Content $vbs -Encoding ASCII
+"@ | Set-Content $vbs -Encoding Unicode
 $startup = [Environment]::GetFolderPath('Startup')
 Copy-Item $vbs (Join-Path $startup 'DeviceMonitorAgent.vbs') -Force
 

@@ -31,7 +31,7 @@ const AGENT_DIR = path.join(__dirname, 'agent').replace(`app.asar${path.sep}`, `
 
 let trayMenu = null;
 let win = null, tray = null, hub = null, agent = null, updater = null, quitting = false;
-let clientTrust = null, dashboardSession;
+let clientTrust = null, dashboardSession, hostStartError = null;
 const IS_WIN = process.platform === 'win32';
 // Public half of the release key (see build/release.js); without it, updates are disabled.
 const UPDATE_KEY = (() => { try { return fs.readFileSync(path.join(__dirname, 'build', 'update-key.pub.pem'), 'utf8'); } catch { return null; } })();
@@ -130,7 +130,7 @@ async function ensureTailscaleHub() {
   if (!hub || settings.mode !== 'host' || tlsOrigin || hub.isTailscaleDisabled?.()) return;
   try {
     const st = await tailscale.status(hub.port, { fresh: true });
-    if (st?.installed && st.running && !st.httpsUrl) {
+    if (st?.installed && st.running && st.dnsName && !st.httpsUrl) {
       await tailscale.setHttps(hub.port, true);
     }
     await hub.refreshRemote?.();
@@ -139,6 +139,7 @@ async function ensureTailscaleHub() {
 }
 async function startServices() {
   await stopServices();
+  hostStartError = null;
   if (settings.mode === 'host') {
     const fixture = !!TEST.DM_USER_DATA && TEST.DM_FIXTURE_HUB === '1';
     const testRemote = fixture && TEST.DM_TEST_REMOTE ? JSON.parse(TEST.DM_TEST_REMOTE) : null;
@@ -148,7 +149,14 @@ async function startServices() {
       verifyPeer: async () => null,
       publicCertificate: async () => null,
     } : undefined;
-    hub = await startHub({ port: fixture ? 0 : PORT, fixture, dataDir: path.join(app.getPath('userData'), 'hub'), rootDir: __dirname, tailscaleApi });
+    try {
+      hub = await startHub({ port: fixture ? 0 : PORT, fixture, dataDir: path.join(app.getPath('userData'), 'hub'), rootDir: __dirname, tailscaleApi });
+    } catch (e) {
+      hostStartError = e.code === 'EADDRINUSE'
+        ? 'The local hub port is already in use. Close the other hub and try again.'
+        : String(e.message || e);
+      throw e;
+    }
     if (!fixture) {
       agent = startAgent({ hub: 'http://127.0.0.1:' + hub.port, token: hub.agentToken, scriptDir: AGENT_DIR, appVersion: app.getVersion() });
       ensureTailscaleHub();
@@ -280,6 +288,9 @@ function createWindow({ show }) {
 function loadMain() {
   if (!win) return;
   if (!settings.mode) return win.loadFile(path.join(__dirname, 'app', 'setup.html'));
+  if (settings.mode === 'host' && !hub) {
+    return win.loadFile(path.join(__dirname, 'app', 'offline.html'), { query: { hostError: hostStartError || 'The local hub could not be started.' } });
+  }
   return win.loadURL(DASHBOARD);
 }
 
@@ -386,8 +397,9 @@ handle('dm:setup', async (_e, { mode, hubUrl, method } = {}) => {
       const bareOrigin = transport.origin(raw);
       const useTailscale = method === 'tailscale' || (!method && bareOrigin && /\.ts\.net$/i.test(new URL(bareOrigin).hostname));
       const { base, enrollment } = useTailscale ? await transport.pairWithTailscale(raw) : await transport.pairWithHub(raw);
+      const prev = settings;
       settings = { ...settings, mode: 'client', hubUrl: base, enrollment };
-      await startServices();
+      try { await startServices(); } catch (e) { settings = prev; throw e; }
     }
     saveSettings();
     if (settings.startupConfigured !== true) { setStartup(true); settings.startupConfigured = true; saveSettings(); }
@@ -398,7 +410,12 @@ handle('dm:setup', async (_e, { mode, hubUrl, method } = {}) => {
     return { ok: false, error: String(e.message || e) };
   }
 }, { localOnly: true });
-handle('dm:retry', () => loadMain(), { localOnly: true });
+handle('dm:retry', async () => {
+  if (settings.mode === 'host' && !hub) {
+    try { await startServices(); } catch (e) { console.error('failed to start services', e); }
+  }
+  return loadMain();
+}, { localOnly: true });
 handle('dm:change-setup', async () => { if (await confirmNative('Disconnect this computer and change setup?')) await changeSetup(); });
 handle('dm:settings', () => {
   buildTrayMenu();
@@ -467,7 +484,10 @@ if (!app.requestSingleInstanceLock()) {
     const trayImage = nativeImage.createFromPath(TRAY_ICON);
     if (IS_MAC) trayImage.setTemplateImage(true);
     tray = new Tray(trayImage);
-    tray.on('click', showWindow);
+    tray.on('click', event => {
+      if (IS_MAC && event?.ctrlKey) tray.popUpContextMenu(trayMenu);
+      else showWindow();
+    });
     // An attached macOS menu would intercept the primary click.
     if (IS_MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu));
     buildTrayMenu();

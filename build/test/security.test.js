@@ -709,3 +709,95 @@ test('hub retries incomplete Tailscale discovery and only accepts its verified h
   assert.equal((await check('studio.tail.ts.net')).status,200);
   assert.equal((await check('other.tail.ts.net')).status,421);
 });
+
+test('Tailscale setHttps refreshes empty/unavailable status before acting and never touches port 443 blindly',async()=>{
+  const commands=[];
+  let failStatus=true;
+  const mod=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    commands.push(Array.from(args));
+    if(failStatus) return setImmediate(()=>cb(new Error('offline'),'',''));
+    if(args[0]==='status') return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'n1',UserID:1,DNSName:'hub.tail.ts.net.'}}),''));
+    if(args[0]==='serve' && args[1]==='status') return setImmediate(()=>cb(null,JSON.stringify({Web:{'hub.tail.ts.net:443':{Handlers:{'/':{Proxy:'http://127.0.0.1:9999'}}}}}),''));
+    setImmediate(()=>cb(null,'',''));
+  }}},{process:{platform:'linux',env:{}}});
+
+  // Unavailable status must refuse both enable and disable without invoking `tailscale serve`.
+  const onFail=await mod.setHttps(7777,true);
+  assert.equal(onFail.ok,false);
+  assert.ok(!commands.some(c=>c[0]==='serve'));
+
+  // Empty cache with another service on 443 must probe first and pick 7777 instead of clobbering 443.
+  const cmds2=[];
+  const mod2=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    cmds2.push(Array.from(args));
+    if(args[0]==='status') return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'n1',UserID:1,DNSName:'hub.tail.ts.net.'}}),''));
+    if(args[0]==='serve' && args[1]==='status') return setImmediate(()=>cb(null,JSON.stringify({Web:{'hub.tail.ts.net:443':{Handlers:{'/':{Proxy:'http://127.0.0.1:9999'}}}}}),''));
+    setImmediate(()=>cb(null,'',''));
+  }}},{process:{platform:'linux',env:{}}});
+  const offEmpty=await mod2.setHttps(7777,false);
+  assert.equal(offEmpty.ok,true);
+  assert.ok(!cmds2.some(c=>c[0]==='serve' && c.includes('off')));
+  const mod3=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    cmds2.push(Array.from(args));
+    if(args[0]==='status') return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'n1',UserID:1,DNSName:'hub.tail.ts.net.'}}),''));
+    if(args[0]==='serve' && args[1]==='status') return setImmediate(()=>cb(null,JSON.stringify({Web:{'hub.tail.ts.net:443':{Handlers:{'/':{Proxy:'http://127.0.0.1:9999'}}}}}),''));
+    setImmediate(()=>cb(null,'',''));
+  }}},{process:{platform:'linux',env:{}}});
+  await mod3.setHttps(7777,true);
+  assert.ok(cmds2.some(c=>c[0]==='serve' && c.includes('--https=7777')));
+});
+
+test('Tailscale reports disabled MagicDNS without retrying as unavailable and discovers fallback ports',async()=>{
+  let statusCalls=0;
+  const noDns=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    if(args[0]==='status') statusCalls++;
+    return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',CurrentTailnet:{Name:'t',MagicDNSEnabled:false},Self:{ID:'n1',UserID:1,DNSName:'',TailscaleIPs:['100.64.0.1']}}),''));
+  }}},{process:{platform:'linux',env:{}}});
+  const st=await noDns.status(7777,{fresh:true});
+  assert.equal(st.running,true);
+  assert.equal(st.magicDnsEnabled,false);
+  assert.equal(statusCalls,1);
+  assert.equal((await noDns.setHttps(7777,true)).ok,false);
+
+  const peers={a:{ID:'p1',UserID:42,HostName:'Studio',DNSName:'studio.tail.ts.net.',OS:'macos',TailscaleIPs:['100.64.0.2'],Online:true}};
+  const discMod=loadModule('tailscale.js',{fs:{statSync:()=>({isFile:()=>true})},child_process:{execFile:(exe,args,opts,cb)=>{
+    if(args[0]==='status') return setImmediate(()=>cb(null,JSON.stringify({BackendState:'Running',Self:{ID:'s1',UserID:42,DNSName:'mac.tail.ts.net.',TailscaleIPs:['100.64.0.1']},User:{'42':{LoginName:'me@example.com'}},Peer:peers}),''));
+    return setImmediate(()=>cb(null,'{}',''));
+  }}},{process:{platform:'linux',env:{}}});
+  const disc=await discMod.discoverHubs(7777,{probe:async url=>{
+    if(url==='https://studio.tail.ts.net:8443') return {pin:'p',json:{app:'device-monitor',locked:true,hostname:'Studio'}};
+    throw new Error('nope');
+  }});
+  assert.equal(disc.hubs.length,1);
+  assert.equal(disc.hubs[0].url,'https://studio.tail.ts.net:8443');
+});
+
+test('overlapping time-of-use energy periods are rejected and adjacent ones succeed',async t=>{
+  const {h,call}=await fixture(t);
+  const bad=await call('/api/energy/settings',{method:'PUT',key:h.localKey,body:{region:'US',rate:0.15,currency:'USD',tou:[{from:16,to:21,rate:0.4},{from:20,to:22,rate:0.3}]}});
+  assert.equal(bad.status,400);
+  const ok=await call('/api/energy/settings',{method:'PUT',key:h.localKey,body:{region:'US',rate:0.15,currency:'USD',tou:[{from:16,to:21,rate:0.4},{from:21,to:24,rate:0.25}]}});
+  assert.equal(ok.status,200);
+});
+
+test('alerts persist dailyCost firing day across restarts and flush pending logs on close',t=>{
+  const dir=temp(t);
+  let emitted=0;
+  const make=()=>new alerts.Alerts({
+    dataDir:dir, external:false, broadcast:()=>emitted++,
+    devices:()=>[{id:'d1',name:'Box',online:true,lastSeen:Date.now()}],
+    costToday:()=>({cost:5,currency:'USD'}),
+    hubUrl:()=>'http://127.0.0.1:7777',
+  });
+  const a1=make();
+  a1.update({rules:[{id:'aaaaaaaaaaaa',type:'dailyCost',device:'*',threshold:1,minutes:0,enabled:true}],channels:{desktop:true}});
+  a1.checkCost();
+  assert.equal(a1.events.length,1);
+  a1.close();
+  const savedLog=JSON.parse(fs.readFileSync(path.join(dir,'alerts-log.json'),'utf8'));
+  assert.equal(savedLog.length,1);
+  const a2=make();
+  a2.checkCost();
+  assert.equal(a2.events.length,1);
+  a2.close();
+});
