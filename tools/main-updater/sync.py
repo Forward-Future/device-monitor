@@ -46,10 +46,19 @@ def payloads(directory, version):
 def publish(directory, files):
     for name in ("agent-macos.sh", "agent.ps1"):
         dest = directory / name
-        if dest.read_bytes() != files[name]:
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as f:
-                f.write(files[name])
-            os.replace(f.name, dest)
+        if not dest.exists() or dest.read_bytes() != files[name]:
+            mode = (dest.stat().st_mode & 0o777) if dest.exists() else (0o755 if name.endswith(".sh") else 0o644)
+            tmp = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=directory, delete=False) as f:
+                    tmp = f.name
+                    f.write(files[name])
+                os.chmod(tmp, mode)
+                os.replace(tmp, dest)
+                tmp = None
+            finally:
+                if tmp and os.path.exists(tmp):
+                    os.unlink(tmp)
             print("Published", name)
 
 
@@ -80,6 +89,7 @@ tmp=$(mktemp .update.XXXXXXXX)
 trap 'rm -f "$tmp"' EXIT
 cat > "$tmp"
 echo "{digest}  $tmp" | sha256sum -c --status
+chmod {'755' if name == 'agent.sh' else '644'} "$tmp"
 mv "$tmp" {name}
 echo changed"""
         out = subprocess.run(

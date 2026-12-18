@@ -123,7 +123,7 @@ class Alerts {
     const savedLog = readJson(this.logFile, []);
     this.events = Array.isArray(savedLog) ? savedLog.slice(-MAX_LOG) : [];
     // "<ruleId>|<deviceId>" -> { since, firing, firedAt, value, detail }
-    this.state = new Map(Object.entries(saved?.firing || {}).map(([k, v]) => [k, { since: v.firedAt, firing: true, firedAt: v.firedAt, value: v.value, detail: v.detail }]));
+    this.state = new Map(Object.entries(saved?.firing || {}).map(([k, v]) => [k, { since: v.since ?? v.firedAt, firing: true, firedAt: v.firedAt, value: v.value, detail: v.detail, ...(v.day ? { day: v.day } : {}) }]));
     this.started = Date.now();
     if (!saved) this.save();
     // Devices that were already offline when the hub started count as firing, without a notification.
@@ -156,7 +156,7 @@ class Alerts {
   }
 
   save() {
-    const firing = Object.fromEntries([...this.state].filter(([, st]) => st.firing).map(([k, st]) => [k, { firedAt: st.firedAt, value: st.value, detail: st.detail }]));
+    const firing = Object.fromEntries([...this.state].filter(([, st]) => st.firing).map(([k, st]) => [k, { firedAt: st.firedAt, value: st.value, detail: st.detail, ...(st.since != null ? { since: st.since } : {}), ...(st.day ? { day: st.day } : {}) }]));
     writeJson(this.file, { settings: this.cfg, firing });
   }
 
@@ -282,7 +282,7 @@ class Alerts {
     this.events.push(ev);
     if (this.events.length > MAX_LOG) this.events.splice(0, this.events.length - MAX_LOG);
     clearTimeout(this.logTimer);
-    this.logTimer = setTimeout(() => writeJson(this.logFile, this.events, 0), 1000);
+    this.logTimer = setTimeout(() => { this.logTimer = null; writeJson(this.logFile, this.events, 0); }, 1000);
     this.save();
     const notify = state === 'firing' || this.cfg.notifyResolved;
     this.broadcast({ type: 'alert', event: ev, notify: notify && this.cfg.channels.desktop, active: this.active() });
@@ -315,7 +315,10 @@ class Alerts {
     return this.deliver(ev);
   }
 
-  close() { clearInterval(this.timer); clearInterval(this.costTimer); clearTimeout(this.logTimer); }
+  close() {
+    clearInterval(this.timer); clearInterval(this.costTimer);
+    if (this.logTimer) { clearTimeout(this.logTimer); this.logTimer = null; writeJson(this.logFile, this.events, 0); }
+  }
 }
 
 // This is the socket's lookup callback. The transport gets only approved

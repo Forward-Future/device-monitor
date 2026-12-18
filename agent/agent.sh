@@ -17,13 +17,20 @@ PVE="$(pveversion 2>/dev/null | sed -n 's#^pve-manager/\([0-9.]*\).*#\1#p')"
 CPU_NAME="$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
 [ -z "$CPU_NAME" ] && CPU_NAME="$(lscpu 2>/dev/null | awk -F: '/^Model name/ { sub(/^ +/, "", $2); print $2; exit }')"  # ARM
 [ -z "$CPU_NAME" ] && CPU_NAME="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)"
+# Old ARM kernels (e.g. Synology NAS): "Processor" / "Hardware" fields instead of "model name".
+# Raspberry Pi: only a "Model" field, and no /proc/device-tree/model inside containers.
+[ -z "$CPU_NAME" ] && CPU_NAME="$(sed -n 's/^Model[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
+[ -z "$CPU_NAME" ] && CPU_NAME="$(sed -n 's/^Processor[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
+HW_NAME="$(sed -n 's/^Hardware[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
+[ -n "$HW_NAME" ] && case "$CPU_NAME" in *"$HW_NAME"*) ;; *) CPU_NAME="$CPU_NAME ($HW_NAME)" ;; esac
 case "$CPU_NAME" in Neoverse-V2) CPU_NAME="NVIDIA Grace (Neoverse-V2)" ;; esac
 MODEL="$(cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null)"
 case "$MODEL" in ""|*"To be filled"*|"System Product Name") ;; *) OS="$OS · $MODEL" ;; esac
-THREADS="$(grep -c ^processor /proc/cpuinfo)"
+THREADS="$(grep -c ^processor /proc/cpuinfo)"; [ "${THREADS:-0}" -gt 0 ] || THREADS="$(nproc 2>/dev/null || echo 1)"
 case "$(cat /sys/class/dmi/id/chassis_type 2>/dev/null)" in 8|9|10|11|14|30|31|32) FORM=laptop ;; *) FORM=desktop ;; esac
 esc() { printf '%s' "$1" | tr -d '"\\' | tr -d '[:cntrl:]'; }  # strip chars that would break JSON
 num() { [[ "$1" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && echo "$1" || echo null; }
+trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
 
 read_cpu() { awk '/^cpu/ { idle=$5+$6; t=0; for(i=2;i<=NF;i++) t+=$i; print $1, idle, t }' /proc/stat; }
 # Bridges, veths and tunnels repeat a NIC's traffic, so count interfaces with a backing device.
@@ -41,6 +48,10 @@ cpu_temp() {
     case "$(cat "$h/name" 2>/dev/null)" in coretemp|k10temp|zenpower|cpu_thermal|soc_thermal)
       [ -f "$h/temp1_input" ] && { awk '{ printf "%.1f", $1/1000 }' "$h/temp1_input"; return; } ;;
     esac
+  done
+  # Marvell Armada XP/370 SoC (e.g. Synology): the driver name sits on the device node and the value is whole degrees C.
+  for h in /sys/class/hwmon/hwmon*/device; do
+    [ "$(cat "$h/name" 2>/dev/null)" = axp-hwmon ] && [ -r "$h/temp1_input" ] && { awk '{ printf "%.1f", ($1 > 1000 ? $1/1000 : $1) }' "$h/temp1_input"; return; }
   done
   # Fall back to the hottest CPU/ACPI thermal zone.
   local max=""
@@ -123,7 +134,7 @@ if j and j.get('models'):
     groups.append({'app': 'Ollama', 'mem': sum(m.get('size_vram') or 0 for m in j['models']) or None,
                    'models': [{'name': m.get('name'), 'size': m.get('size')} for m in j['models']]})
 lms = os.path.expanduser('~/.lmstudio/bin/lms')
-if os.path.exists(lms) and run(['pgrep', '-f', 'llmster|LM Studio|lmstudio']).strip():
+if os.path.exists(lms) and [p for p in run(['pgrep', '-f', 'llmster|LM Studio|lmstudio']).split() if p.isdigit() and int(p) not in (os.getpid(), os.getppid())]:
     try: arr = json.loads(run([lms, 'ps', '--json']) or '[]')
     except Exception: arr = []
     if arr:
@@ -217,33 +228,41 @@ while true; do
     { d=$6-$3; u=(d>0)?100*(1-($5-$2)/d):0; if(u<0)u=0; v=sprintf("%.1f",u)
       if($1=="cpu") total=v; else cores=cores (cores==""?"":",") v }
     END { printf "\"usage\":%s,\"cores\":[%s]", total, cores }')"
-  SEC=$(awk -v a="$PREV_T" -v b="$T" 'BEGIN{ print b-a }')
+  SEC=$(awk -v a="$PREV_T" -v b="$T" 'BEGIN{ d=b-a; print (d>0 ? d : 1) }')
   read PRX PTX <<< "$PREV_NET"; read RX TX <<< "$CUR_NET"
   read PRD PWR <<< "$PREV_DISK"; read RD WR <<< "$CUR_DISK"
   RATES="$(awk -v s="$SEC" -v a="$PRX" -v b="$RX" -v c="$PTX" -v d="$TX" -v e="$PRD" -v f="$RD" -v g="$PWR" -v h="$WR" \
-    'BEGIN{ printf "\"net\":{\"rx\":%.0f,\"tx\":%.0f},\"diskIO\":{\"read\":%.0f,\"write\":%.0f}", (b-a)/s, (d-c)/s, (f-e)/s, (h-g)/s }')"
+    'function r(x,y){ v=(y-x)/s; return v<0 ? 0 : v }
+     BEGIN{ printf "\"net\":{\"rx\":%.0f,\"tx\":%.0f},\"diskIO\":{\"read\":%.0f,\"write\":%.0f}", r(a,b), r(c,d), r(e,f), r(g,h) }')"
   CUR_RAPL="$(read_rapl)"; CPU_W="$(cpu_power)"; PREV_RAPL="$CUR_RAPL"
   PREV_CPU="$CUR_CPU"; PREV_NET="$CUR_NET"; PREV_DISK="$CUR_DISK"; PREV_T="$T"
 
-  MEM="$(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END { printf "\"total\":%.0f,\"used\":%.0f", t*1024, (t-a)*1024 }' /proc/meminfo)"
+  MEM="$(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} /^MemFree/ {f=$2} /^Buffers/ {b=$2} /^Cached/ {c=$2} END { if (a=="") a=f+b+c; printf "\"total\":%.0f,\"used\":%.0f", t*1024, (t-a)*1024 }' /proc/meminfo)"
   MHZ="$(awk -F: '/cpu MHz/ { s+=$2; n++ } END { if(n) printf "%.0f", s/n; else print "null" }' /proc/cpuinfo)"
   [ "$MHZ" = "null" ] && [ -f /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq ] && MHZ=$(( $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq) / 1000 ))
   UPTIME="$(cut -d. -f1 /proc/uptime)"
-  DISKS="$(df -B1 -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs -x 9p -x drvfs 2>/dev/null | awk 'NR>1 && $6 !~ /^\/(boot|snap|init$|usr\/lib\/wsl|mnt\/wsl|etc\/pve$)/ && $6 !~ /\/subvol-[0-9]+-disk-/ { gsub(/"/,"",$6); printf "%s{\"name\":\"%s\",\"total\":%s,\"used\":%s}", (n++?",":""), $6, $2, $3 }')"
+  DISKS="$(df -P -B1 -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs -x 9p -x drvfs 2>/dev/null | awk 'NR>1 { m=$6; for(i=7;i<=NF;i++) m=m" "$i; if (m ~ /^\/(boot|snap|init$|usr\/lib\/wsl|mnt\/wsl|etc\/pve$)/ || m ~ /\/subvol-[0-9]+-disk-/) next; gsub(/["\\]/,"",m); printf "%s{\"name\":\"%s\",\"total\":%.0f,\"used\":%.0f}", (n++?",":""), m, $2+0, $3+0 }')"
+
+  # BusyBox df (Alpine, HA add-ons) has no -x/-B1: list each real block device once, in KiB.
+  [ -z "$DISKS" ] && DISKS="$(df -Pk 2>/dev/null | awk 'NR>1 && $1 ~ /^\/dev\/(sd|nvme|mmcblk|vd|md|dm-)/ && $6 !~ /^\/(boot|snap|etc|run|var|proc|sys)/ && !seen[$1]++ { gsub(/"/,"",$6); printf "%s{\"name\":\"%s\",\"total\":%.0f,\"used\":%.0f}", (n++?",":""), $6, $2*1024, $3*1024 }')"
   if [ -n "$PVE" ] && [ $((PVE_N++ % 15)) -eq 0 ]; then PVE_DISKS="$(pve_storage)"; fi
   [ -n "$PVE_DISKS" ] && DISKS="$DISKS${DISKS:+,}$PVE_DISKS"
 
   GPUS=""
   if command -v nvidia-smi >/dev/null 2>&1; then
     while IFS=, read -r name util temp mu mt pw pl fan clk; do
-      GPUS="$GPUS${GPUS:+,}{\"name\":\"$(esc "$(echo $name)")\",\"vendor\":\"nvidia\",\"usage\":$(num $(echo $util)),\"temp\":$(num $(echo $temp)),\"memUsed\":$(awk -v v="$mu" 'BEGIN{ if(v+0>0) printf "%.0f", v*1048576; else print "null" }'),\"memTotal\":$(awk -v v="$mt" 'BEGIN{ if(v+0>0) printf "%.0f", v*1048576; else print "null" }'),\"power\":$(num $(echo $pw)),\"powerLimit\":$(num $(echo $pl)),\"fan\":$(num $(echo $fan)),\"clockMHz\":$(num $(echo $clk))}"
+      name="$(trim "$name")"; util="$(trim "$util")"; temp="$(trim "$temp")"; mu="$(trim "$mu")"; mt="$(trim "$mt")"
+      pw="$(trim "$pw")"; pl="$(trim "$pl")"; fan="$(trim "$fan")"; clk="$(trim "$clk")"
+      GPUS="$GPUS${GPUS:+,}{\"name\":\"$(esc "$name")\",\"vendor\":\"nvidia\",\"usage\":$(num "$util"),\"temp\":$(num "$temp"),\"memUsed\":$(awk -v v="$mu" 'BEGIN{ if(v ~ /^[0-9]+(\.[0-9]+)?$/) printf "%.0f", v*1048576; else print "null" }'),\"memTotal\":$(awk -v v="$mt" 'BEGIN{ if(v ~ /^[0-9]+(\.[0-9]+)?$/) printf "%.0f", v*1048576; else print "null" }'),\"power\":$(num "$pw"),\"powerLimit\":$(num "$pl"),\"fan\":$(num "$fan"),\"clockMHz\":$(num "$clk")}"
     done < <(nvidia-smi --query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,power.limit,fan.speed,clocks.gr --format=csv,noheader,nounits 2>/dev/null)
   fi
   for card in /sys/class/drm/card[0-9]; do  # AMD GPUs
     [ -f "$card/device/gpu_busy_percent" ] || continue
-    U=$(cat "$card/device/gpu_busy_percent"); MU=$(cat "$card/device/mem_info_vram_used" 2>/dev/null || echo null); MT=$(cat "$card/device/mem_info_vram_total" 2>/dev/null || echo null)
-    GT=null; for h in "$card"/device/hwmon/hwmon*/temp1_input; do [ -f "$h" ] && GT=$(awk '{ printf "%.1f", $1/1000 }' "$h"); done
-    GP=null; for h in "$card"/device/hwmon/hwmon*/power1_average; do [ -r "$h" ] && GP=$(awk '{ printf "%.1f", $1/1e6 }' "$h"); done
+    U=$(num "$(cat "$card/device/gpu_busy_percent" 2>/dev/null)")
+    MU=$(num "$(cat "$card/device/mem_info_vram_used" 2>/dev/null)")
+    MT=$(num "$(cat "$card/device/mem_info_vram_total" 2>/dev/null)")
+    GT=null; for h in "$card"/device/hwmon/hwmon*/temp1_input; do [ -r "$h" ] && GT=$(num "$(awk '{ printf "%.1f", $1/1000 }' "$h" 2>/dev/null)"); done
+    GP=null; for h in "$card"/device/hwmon/hwmon*/power1_average; do [ -r "$h" ] && GP=$(num "$(awk '{ printf "%.1f", $1/1e6 }' "$h" 2>/dev/null)"); done
     GPUS="$GPUS${GPUS:+,}{\"name\":\"AMD GPU\",\"vendor\":\"amd\",\"usage\":$U,\"temp\":$GT,\"memUsed\":$MU,\"memTotal\":$MT,\"power\":$GP}"
   done
 

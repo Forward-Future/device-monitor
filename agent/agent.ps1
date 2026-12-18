@@ -147,8 +147,9 @@ while ($true) {
     foreach ($line in @($lines)) {
       $f = "$line".Split(',') | ForEach-Object { $_.Trim() }
       if ($f.Count -lt 9) { continue }
+      $mu = Num $f[3]; $mt = Num $f[4]
       $gpus += [ordered]@{ name = $f[0]; vendor = 'nvidia'; usage = Num $f[1]; temp = Num $f[2]
-        memUsed = if (Num $f[3]) { (Num $f[3]) * 1MB } else { $null }; memTotal = if (Num $f[4]) { (Num $f[4]) * 1MB } else { $null }
+        memUsed = if ($null -ne $mu) { $mu * 1MB } else { $null }; memTotal = if ($null -ne $mt) { $mt * 1MB } else { $null }
         power = Num $f[5]; powerLimit = Num $f[6]; fan = Num $f[7]; clockMHz = Num $f[8] }
     }
   }

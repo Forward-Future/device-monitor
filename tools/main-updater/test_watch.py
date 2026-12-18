@@ -1,7 +1,10 @@
+import os
+import stat
 import unittest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+import sync
 import watch
 
 
@@ -37,6 +40,20 @@ class HealthTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unhealthy"):
                 watch.apply("test")
             self.assertEqual(swap.call_count, 2)
+
+    def test_sync_publish_preserves_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sh = root / "agent-macos.sh"
+            ps = root / "agent.ps1"
+            sh.write_bytes(b"old")
+            ps.write_bytes(b"old")
+            os.chmod(sh, 0o755)
+            os.chmod(ps, 0o644)
+            sync.publish(root, {"agent-macos.sh": b"new-sh", "agent.ps1": b"new-ps"})
+            self.assertEqual(stat.S_IMODE(sh.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(ps.stat().st_mode), 0o644)
+            self.assertEqual(sh.read_bytes(), b"new-sh")
 
 
 if __name__ == "__main__":

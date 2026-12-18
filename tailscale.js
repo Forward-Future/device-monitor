@@ -162,15 +162,26 @@ async function probeStatus(port) {
   const ip = (self.TailscaleIPs || []).find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a)) || null;
   const dnsName = String(self.DNSName || '').replace(/\.$/, '') || null;
   const { selfUserId, selfTagged, account, peers } = parsePeers(j);
+  const magicDnsEnabled = j.CurrentTailnet?.MagicDNSEnabled !== false;
   let serveInfo = { httpsUrl: null, httpsPort: null, port443Occupied: false, usedHttpsPorts: [] };
   if (running) {
+    if (!dnsName) {
+      if (magicDnsEnabled) return null;
+      return {
+        installed: true, running: true, state: j.BackendState || null, magicDnsEnabled: false,
+        ip, dnsName: null, ...serveInfo, urls: ip ? [`http://${ip}:${port}`] : [],
+        tailnet: j.CurrentTailnet?.Name || null,
+        account, selfId: self.ID || null, selfUserId, selfTagged,
+        peers,
+      };
+    }
     const s = await run(['serve', 'status', '--json']);
-    if (!s.ok || !dnsName) return null;
+    if (!s.ok) return null;
     try { serveInfo = inspectServe(JSON.parse(s.out), port, dnsName); } catch { return null; }
   }
   const urls = running ? [serveInfo.httpsUrl, ip && `http://${ip}:${port}`, dnsName && `http://${dnsName}:${port}`].filter(Boolean) : [];
   return {
-    installed: true, running, state: j.BackendState || null,
+    installed: true, running, state: j.BackendState || null, magicDnsEnabled,
     ip, dnsName, ...serveInfo, urls,
     tailnet: j.CurrentTailnet?.Name || null,
     account, selfId: self.ID || null, selfUserId, selfTagged,
@@ -195,32 +206,44 @@ function setHttps(port, on) {
   return entry.pending;
 }
 
+function candidateServePorts(port) {
+  return [...new Set([443, port, 8443, 7779, 7780, 10000].filter(p => Number.isInteger(p) && p >= 1 && p <= 65535))];
+}
+
 function chooseServePort(port, prior) {
   if (prior?.httpsPort) return prior.httpsPort;
   if (!prior?.port443Occupied) return 443;
   const used = new Set(prior.usedHttpsPorts || []);
-  for (const candidate of [port, 8443, 7779, 7780, 10000]) {
-    if (Number.isInteger(candidate) && candidate >= 1 && candidate <= 65535 && !used.has(candidate)) return candidate;
+  for (const candidate of candidateServePorts(port)) {
+    if (candidate !== 443 && !used.has(candidate)) return candidate;
   }
   return port;
 }
 
 async function configureHttps(port, on) {
-  const prior = statusCache.get(port)?.value || null;
+  let prior = statusCache.get(port)?.value || null;
+  if (!prior || prior.state === 'Unavailable') prior = await status(port, { fresh: true });
+  if (!prior || !prior.installed || !prior.running || prior.state === 'Unavailable') {
+    const error = !prior?.installed ? 'Tailscale is not installed.'
+      : prior.state === 'Unavailable' ? 'Tailscale status is temporarily unavailable. Try again in a moment.'
+      : 'Tailscale is not running.';
+    return { ok: false, error, status: prior || { installed: true, running: false, state: 'Unavailable' } };
+  }
   let r;
   if (on) {
+    if (!prior.dnsName) {
+      return { ok: false, error: 'Turn on MagicDNS in your Tailscale admin console to enable HTTPS.', status: prior };
+    }
     const targetPort = chooseServePort(port, prior);
     const args = targetPort === 443
       ? ['serve', '--bg', `http://127.0.0.1:${port}`]
       : ['serve', '--bg', `--https=${targetPort}`, `http://127.0.0.1:${port}`];
     r = await run(args, 20e3);
-  } else if (prior?.httpsPort) {
+  } else if (prior.httpsPort) {
     r = await run(['serve', `--https=${prior.httpsPort}`, 'off'], 15e3);
-  } else if (prior?.port443Occupied) {
-    // Another service owns port 443 and Device Monitor isn't serving on any port.
-    return { ok: true, status: prior };
   } else {
-    r = await run(['serve', '--https=443', 'off'], 15e3);
+    // Device Monitor isn't serving on any port; never disable another service's listener.
+    return { ok: true, status: prior };
   }
   await statusCache.get(port)?.pending;
   statusCache.delete(port);
@@ -301,9 +324,13 @@ async function discoverHubs(port = 7777, { probe } = {}) {
   if (st.selfTagged || !st.account) return { installed: true, running: true, account: st.account || null, tailnet: st.tailnet || null, hubs: [] };
   const probeFn = probe || (base => transport.hubJson(base, '/api/info', { timeout: 3000 }));
   const onlinePeers = (st.peers || []).filter(p => p.online && p.dnsName).slice(0, 32);
-  const found = await Promise.all(onlinePeers.map(async p => {
-    const candidates = [`https://${p.dnsName}`, `https://${p.dnsName}:${port}`];
-    const results = await Promise.all(candidates.map(async url => {
+  const allPorts = candidateServePorts(port);
+  const primaryPorts = [...new Set([443, port].filter(p => Number.isInteger(p) && p >= 1 && p <= 65535))];
+  const fallbackPorts = allPorts.filter(p => !primaryPorts.includes(p));
+  const urlFor = (dnsName, pNum) => pNum === 443 ? `https://${dnsName}` : `https://${dnsName}:${pNum}`;
+  const probePeer = async (p, ports) => {
+    const results = await Promise.all(ports.map(async pNum => {
+      const url = urlFor(p.dnsName, pNum);
       try {
         const res = await probeFn(url);
         if (res?.pin && res?.json?.app === 'device-monitor') {
@@ -319,7 +346,10 @@ async function discoverHubs(port = 7777, { probe } = {}) {
       return null;
     }));
     return results.find(Boolean) || null;
-  }));
+  };
+  const found = await Promise.all(onlinePeers.map(async p =>
+    (await probePeer(p, primaryPorts)) || (fallbackPorts.length ? await probePeer(p, fallbackPorts) : null)
+  ));
   return {
     installed: true,
     running: true,

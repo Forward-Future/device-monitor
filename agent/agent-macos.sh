@@ -170,7 +170,7 @@ if j and j.get('models'):
     groups.append({'app': 'Ollama', 'mem': sum(m.get('size_vram') or 0 for m in j['models']) or None,
                    'models': [{'name': m.get('name'), 'size': m.get('size')} for m in j['models']]})
 lms = os.path.expanduser('~/.lmstudio/bin/lms')
-if os.path.exists(lms) and run(['pgrep', '-f', 'llmster|LM Studio|lmstudio']).strip():
+if os.path.exists(lms) and [p for p in run(['pgrep', '-f', 'llmster|LM Studio|lmstudio']).split() if p.isdigit() and int(p) not in (os.getpid(), os.getppid())]:
     try: arr = json.loads(run([lms, 'ps', '--json']) or '[]')
     except Exception: arr = []
     if arr:

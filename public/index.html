@@ -101,7 +101,8 @@
   .activity .apps tbody tr + tr { border-top: 1px solid rgba(255,255,255,.045); }
   .activity .apps td:first-child { padding-right: 5px; }
   .activity .apps small { line-height: 13px; color: #b4abf9; }
-  .card summary { height: 23px; white-space: nowrap; }
+  .show-details { height: 34px; white-space: nowrap; background: none; border: 0; border-top: 1px solid var(--border);
+    color: var(--text-secondary); font-size: 12px; }
   .card .heat { font-variant-numeric: tabular-nums; font-size: 11px; }
   .card .uptime { color: #a2a4ad; }
   .card .heat:empty + .uptime { margin-left: auto; }
@@ -121,18 +122,36 @@
   .apps th:not(:first-child) { width: 16%; }
   .apps th:last-child { width: 26%; }
   .apps td:not(:first-child) { color: var(--text-secondary); }
-  .card summary { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
-  .card summary:hover { color: var(--text-primary); }
-  .card summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 2px; }
-  .card details[open] summary::before { content: ""; transform: rotate(45deg) translateY(-2px); }
+  .show-details { display: flex; align-items: center; gap: 6px; padding: 13px 0 2px; }
+  .show-details:hover { color: var(--text-primary); }
+  .show-details::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 2px; }
   .heat { margin-left: auto; text-align: right; }
-  .card .sub { margin: 12px 0; }
-  .card .stats { margin-top: 14px; }
+  .device-details { width: min(510px, calc(100vw - 24px)); padding: 0; background: #191a1e;
+    max-height: calc(100dvh - 36px); overscroll-behavior: contain; box-shadow: 0 18px 64px #0008; }
+  .device-details[open] { display: flex; flex-direction: column; }
+  .detail-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+  .detail-head h3 { margin: 0; font-size: 17px; }
+  .detail-head .sub { color: #adaeb5; font-size: 12px; }
+  .detail-head .icon-btn { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; }
+  .detail-head .close-btn { font-size: 22px; line-height: 1; }
+  .detail-scroll { padding: 18px 20px; overflow: auto; overscroll-behavior: contain; }
+  .device-details .legend { align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
+  .device-details .range-sel { color: var(--text-secondary); }
+  .device-details .chart canvas { height: 100px; }
+  .device-details .stats { margin-top: 16px; gap: 14px 20px; }
+  .device-details .other-tasks:not(:empty), .device-details .section, .device-details details {
+    margin: 16px 0 0; border-top: 1px solid var(--border); padding-top: 14px; }
+  .device-details details .section:first-child { border: none; padding: 0; margin-top: 10px; }
+  .device-details summary { font-size: 13px; }
+  .device-details summary:hover { color: var(--text-primary); }
+  .device-details .kv { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  .device-details .ai-list { grid-template-columns: minmax(0, 1fr) auto; }
+  @media (max-width: 430px) { .device-details .stats { grid-template-columns: 1fr; gap: 9px; } }
 
   .chart { position: relative; }
   .chart canvas { width: 100%; height: 64px; display: block; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
-  .card .legend { gap: 12px; font-size: 11px; margin-bottom: 6px; }
+  .activity .legend { gap: 12px; font-size: 11px; margin-bottom: 6px; }
   .legend span::before { content: ""; display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 6px; background: var(--c); border-radius: 2px; }
   .legend .range { margin-left: auto; color: var(--text-muted); }
   .range-sel { margin-left: auto; background: none; border: 0; border-radius: 6px; padding: 1px 2px; color: var(--text-muted); font: inherit; cursor: pointer; }
@@ -145,8 +164,8 @@
 
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 16px; }
   .stat { min-width: 0; }
-  .stat .k { color: var(--text-muted); font-size: 10px; margin-bottom: 1px; text-transform: uppercase; letter-spacing: .06em; }
-  .stat .v { font-size: 12px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .k { color: #adaeb5; font-size: 12px; margin-bottom: 1px; overflow-wrap: anywhere; }
+  .stat .v { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .bar { height: 4px; background: var(--grid); border-radius: 4px; overflow: hidden; margin-top: 5px; }
   .bar > div { height: 100%; border-radius: 4px; background: var(--c, var(--text-secondary)); transition: width .4s; }
 
@@ -182,6 +201,9 @@
   dialog { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 14px; padding: 22px; width: min(640px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,0.6); }
   dialog h3 { margin: 0 0 4px; }
+  #renameDlg { width: min(380px, calc(100vw - 24px)); }
+  #deviceName { width: 100%; margin-top: 12px; background: var(--surface-2); color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font: inherit; }
+  #renameError { color: var(--danger, #e5484d); }
   dialog p { color: var(--text-secondary); margin: 6px 0 14px; }
   .cmd { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
   .cmd code { flex: 1; background: #0b0b0b; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: 12px/1.5 Consolas, ui-monospace, monospace; word-break: break-all; user-select: all; }
@@ -318,6 +340,53 @@
   .legacy-banner span { flex: 1; min-width: 0; }
   .legacy-banner .btn { text-decoration: none; white-space: nowrap; }
   @media (max-width: 520px) { .legacy-banner { margin: 12px 12px 0; flex-wrap: wrap; } }
+  .simple-list { grid-column: 1 / -1; width: 100%; table-layout: fixed; border-spacing: 0;
+    background: linear-gradient(155deg,#1d1e22,#17181b 70%); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
+  .simple-list :is(th, td) { padding: 12px 18px; }
+  .simple-list th:first-child { width: 31%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .simple-list td { padding-block: 8px; }
+  .simple-list .reading { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  .reading svg { width: min(100%, 145px); min-width: 0; height: 28px; color: var(--c); }
+  .reading span { flex: 0 0 4.5ch; }
+  @media (max-width: 680px) {
+    .simple-list :is(th, td) { padding-inline: 7px; }
+    .simple-list .reading { flex-direction: column-reverse; align-items: flex-end; gap: 2px; }
+    .reading span { flex: none; }
+    .reading svg { height: 20px; }
+  }
+  .simple-list th { font-weight: 600; }
+  .simple-list thead { color: var(--text-secondary); font-size: 13px; background: #ffffff04; }
+  .simple-list thead th:not(:first-child)::before { content: ""; display: inline-block; width: 7px; height: 7px;
+    margin-right: 6px; vertical-align: 2px; border-radius: 2px; background: var(--c); }
+  .simple-list tbody :is(th, td) { border-top: 1px solid var(--border); }
+  .simple-list button { background: none; border: 0; padding: 0; font: inherit; }
+  .simple-list button:hover { color: #fff; }
+  .simple-list th[aria-sort="ascending"] button::after { content: " ↑"; color: var(--accent); }
+  .simple-list th[aria-sort="descending"] button::after { content: " ↓"; color: var(--accent); }
+  .simple-list tbody tr { cursor: pointer; }
+  .simple-list tbody tr:is(:hover, :focus-within) { background: #ffffff08; }
+  .simple-list tbody button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  .simple-list .warm { color: #ffa75e; font-weight: 600; }
+  .simple-list .hot { color: #ff7171; font-weight: 600; }
+  .list-controls { display: flex; justify-content: space-between; align-items: center; }
+  #simpleRange { font: inherit; font-weight: 500; color: var(--text-secondary); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; cursor: pointer; }
+  #simpleTip { position: fixed; z-index: 6; }
+  @media (max-width: 420px) {
+    .simple-list thead th { padding-inline: 2px; font-size: 11px; }
+    #simpleRange { padding: 1px 0; font-size: 11px; }
+    .simple-list th[aria-sort] button::after { display: inline-block; width: 8px; }
+  }
+  @media (max-width: 520px) {
+    .simple-list :is(th, td) { padding: 10px 6px; }
+    .simple-list th:first-child { width: 36%; padding-left: 10px; }
+    .simple-list thead th:not(:first-child)::before { display: none; }
+    .simple-list thead { font-size: 12px; }
+    header { gap: 5px; padding-inline: 8px; }
+    header .logo { display: none; }
+    header .summary { margin-left: 0; padding: 0; }
+  }
 </style>
 </head>
 <body>
@@ -328,6 +397,7 @@
   </div>
   <button class="summary" id="summary" aria-haspopup="true" aria-expanded="false"><span id="summaryText"></span><span class="short" id="summaryShort"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="spacer"></div>
+  <button class="btn view-btn" id="simpleBtn" title="Simple view" aria-label="Simple view" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></button>
   <button class="btn view-btn" id="historyBtn" title="History" aria-label="History" aria-pressed="false"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button>
   <button class="btn view-btn" id="advBtn" title="Advanced: power, electricity cost and usage totals" aria-label="Advanced" aria-pressed="false"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></button>
   <button class="btn primary" id="addBtn" title="Add device" aria-label="Add device"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -341,6 +411,7 @@
   <a class="btn primary" id="legacyLink" target="_blank" rel="noopener">Download update</a>
 </div>
 <main id="grid"></main>
+<div class="tip" id="simpleTip"></div>
 <section id="historyView" hidden>
   <div class="hv-bar">
     <a class="btn" href="#/">← Dashboard</a>
@@ -373,6 +444,14 @@
 </section>
 
 
+<dialog id="renameDlg" aria-labelledby="renameTitle">
+  <form id="renameForm">
+    <h3 id="renameTitle"><label for="deviceName">Rename device</label></h3>
+    <input id="deviceName" type="text" maxlength="60" required autofocus autocomplete="off">
+    <div id="renameError" role="alert"></div>
+    <div class="dlg-foot"><span class="spacer"></span><button type="button" class="btn" id="renameCancel">Cancel</button><button type="submit" class="btn primary" id="renameSave">Save</button></div>
+  </form>
+</dialog>
 <dialog id="addDlg">
   <h3>Add a device</h3>
   <p>Pick how to add the device. Either way it shows up here within seconds and keeps reporting after restarts.</p>
@@ -435,7 +514,7 @@ if (!nativeDashboard && !sessionStorage.getItem('dm.session')) {
 const $ = (s, el = document) => el.querySelector(s);
 // Preferences live in browser storage; the desktop app keeps a copy too, so they survive the app
 // reaching the hub at a different address (each address has its own storage).
-const PREF_KEYS = ['unit', 'range', 'cardRanges', 'hvRange', 'advRange', 'setAdvOpen'];
+const PREF_KEYS = ['simpleView', 'simpleRange', 'unit', 'range', 'cardRanges', 'hvRange', 'advRange', 'setAdvOpen'];
 const store = {
   get: k => localStorage.getItem(k),
   set(k, v) { localStorage.setItem(k, v); window.deviceMonitorApp?.setPref?.(k, v); },
@@ -515,29 +594,50 @@ function createCard(id) {
     </div>
     <div class="metrics">${metric('cpu', 'CPU')}${metric('gpu', 'GPU')}${metric('mem', 'Memory')}</div>
     <div class="activity"><div class="apps"></div></div>
-    <details>
-    <summary>Details<span class="heat"></span><span class="uptime"></span></summary>
-    <div class="sub"></div>
-    <div class="apps other-tasks"></div>
+    <button class="show-details" aria-haspopup="dialog">Details<span class="heat"></span><span class="uptime"></span></button>
+    <dialog class="device-details">
+    <div class="detail-head">
+      <div class="titles"><h3 class="name"></h3><div class="sub"></div></div>
+      <button class="icon-btn close-btn" aria-label="Close details" autofocus>×</button>
+    </div>
+    <div class="detail-scroll">
     <div class="chart">
       <div class="legend"><span style="--c:var(--cpu)">CPU</span><span style="--c:var(--gpu)">GPU</span><span style="--c:var(--mem)">Memory</span><select class="range-sel" title="Chart range">${Object.entries(RANGE_LABEL).map(([r, l]) => `<option value="${r}"${r === rangeOf(id) ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <canvas></canvas>
       <div class="tip"></div>
     </div>
     <div class="stats"></div>
-    <div class="detail-body"></div></details>`;
+    <div class="models"></div>
+    <div class="apps other-tasks"></div>
+    <details><summary>Hardware &amp; sensors</summary><div class="detail-body"></div></details>
+    </div></dialog>`;
   const refs = {
     icon: $('.grip path', el), uptime: $('.uptime', el),
     activity: $('.activity', el), chart: $('.chart', el),
     apps: $('.apps', el), otherTasks: $('.other-tasks', el),
     name: $('.name', el), sub: $('.sub', el), stats: $('.stats', el), detail: $('.detail-body', el),
-    details: $('details', el), canvas: $('canvas', el), tip: $('.tip', el),
+    details: $('dialog', el), heading: $('h3', el), scroll: $('.detail-scroll', el),
+    models: $('.models', el), canvas: $('canvas', el), tip: $('.tip', el),
     cpu: $('.m-cpu', el), gpu: $('.m-gpu', el), mem: $('.m-mem', el), heat: $('.heat', el),
     hover: null,
   };
   $('.menu-btn', el).addEventListener('click', e => openMenu(e, id));
   $('.grip', el).addEventListener('pointerdown', e => startDrag(e, id));
-  refs.details.addEventListener('toggle', () => updateCard(id));
+  $('.show-details', el).addEventListener('click', () => {
+    refs.details.showModal();
+    refs.scroll.scrollTop = 0;
+    updateCard(id);
+  });
+  $('.close-btn', el).addEventListener('click', () => refs.details.close());
+  refs.details.addEventListener('click', e => {
+    if (e.target !== refs.details) return;
+    const r = refs.details.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) refs.details.close();
+  });
+  refs.details.addEventListener('close', () => {
+    refs.hover = null;
+    if (cards.get(id)?.el === el) updateCard(id);
+  });
   const canvas = refs.canvas;
   canvas.addEventListener('mousemove', e => { const r = canvas.getBoundingClientRect(); refs.hover = (e.clientX - r.left) / r.width; drawChart(id); });
   canvas.addEventListener('mouseleave', () => { refs.hover = null; drawChart(id); });
@@ -566,6 +666,8 @@ function updateCard(id) {
   el.classList.toggle('offline', !d.online);
   refs.name.textContent = d.name || d.hostname || id;
   refs.name.title = d.hostname || '';
+  refs.heading.textContent = refs.name.textContent;
+  refs.details.setAttribute('aria-label', refs.name.textContent + ' details');
   const status = d.online ? (L.uptime ? 'up ' + fmtUptime(L.uptime) : 'online') : 'offline · last seen ' + (d.lastSeen ? ago(d.lastSeen) : 'never');
   refs.sub.textContent = [d.os || d.platform, status, versionLabel(d)].filter(Boolean).join(' · ');
 
@@ -576,15 +678,15 @@ function updateCard(id) {
     : 'M2 4h20v13H2zM12 17v3m-4 0h8');
   refs.uptime.textContent = L.uptime ? 'Up ' + fmtUptime(L.uptime) : '';
   setMetric(refs.gpu, g.usage);
-  setMetric(refs.mem, mem.total && mem.used != null ? mem.used / mem.total * 100 : null);
+  setMetric(refs.mem, memoryPercent(mem));
   const apps = d.online ? L.apps : null;
   refs.apps.innerHTML = topApps(apps?.slice(0, 3));
   // Keep one chart and range selector, even as app telemetry comes and goes.
-  if (!apps?.length) {
+  if (!apps?.length && !refs.details.open) {
     if (refs.chart.parentNode !== refs.activity) refs.activity.append(refs.chart);
     drawChart(id);
-  } else if (refs.chart.parentNode !== refs.details) {
-    refs.details.insertBefore(refs.chart, refs.stats);
+  } else if (refs.chart.parentNode !== refs.scroll) {
+    refs.scroll.insertBefore(refs.chart, refs.stats);
   }
   const warnings = [heatWarning('CPU', cpu.temp), heatWarning('GPU', g.temp)].filter(Boolean);
   refs.heat.innerHTML = warnings.join(' · ');
@@ -592,19 +694,26 @@ function updateCard(id) {
   if (!refs.details.open) return;
   refs.otherTasks.innerHTML = topApps([...(apps || []).slice(3), ...(L.otherTasks || [])], true);
   const stats = [];
-  stats.push(stat('CPU', esc(shortCpu(cpu.name)) + (cpu.clockMHz ? ` · ${(cpu.clockMHz / 1000).toFixed(2)} GHz` : '')));
-  if (gpus.length) stats.push(stat('GPU', esc(shortGpu(g.name)) + (g.power != null ? ` · ${Math.round(g.power)} W` : '')));
-  if (mem.total) stats.push(stat('Memory', memPair(mem.used, mem.total)));
-  if (cpu.temp != null) stats.push(stat('CPU temp', fmtTemp(cpu.temp) + (cpu.tempSource === 'acpi' ? ' · ACPI' : '')));
-  if (g.memTotal) stats.push(stat('VRAM', `${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal, 0)}`, g.memUsed / g.memTotal * 100, 'var(--gpu)'));
-  const disks = L.disks || [];
-  const sys = disks.find(x => x.name === 'C:' || x.name === '/') || disks[0];
-  if (sys) stats.push(stat('Disk ' + esc(sys.name), `${fmtBytes(sys.used, 0)} / ${fmtBytes(sys.total, 0)}`, sys.used / sys.total * 100));
+  const hardware = (label, name, temp, extra) =>
+    stat([label, temp != null ? fmtTemp(temp) : '', extra].filter(Boolean).join(' · '), esc(name));
+  stats.push(hardware('CPU' + (cpu.tempSource === 'acpi' ? ' (ACPI)' : ''), shortCpu(cpu.name), cpu.temp,
+    cpu.clockMHz ? (cpu.clockMHz / 1000).toFixed(2) + ' GHz' : ''));
+  if (gpus.length) stats.push(hardware(gpus.length > 1 ? 'GPU 0' : 'GPU', shortGpu(g.name), g.temp,
+    g.power != null ? Math.round(g.power) + ' W' : ''));
+  if (mem.total) stats.push(stat('Memory', memPair(mem.used, mem.total), mem.used != null ? mem.used / mem.total * 100 : null, 'var(--mem)'));
+  if (g.memTotal) stats.push(stat('VRAM', memPair(g.memUsed, g.memTotal), g.memUsed != null ? g.memUsed / g.memTotal * 100 : null, 'var(--gpu)'));
+  for (const disk of L.disks || []) {
+    const label = disk.label ? disk.name + ' · ' + disk.label : disk.name;
+    const pct = disk.total > 0 && disk.used != null ? disk.used / disk.total * 100 : null;
+    stats.push(stat('Disk ' + esc(label), memPair(disk.used, disk.total) + (pct != null ? ' · ' + fmtPct(pct) : ''), pct));
+  }
   if (L.net) stats.push(stat('Network', `↓ ${fmtRate(L.net.rx)} &nbsp;↑ ${fmtRate(L.net.tx)}`));
   if (L.diskIO) stats.push(stat('Disk I/O', `R ${fmtRate(L.diskIO.read)} &nbsp;W ${fmtRate(L.diskIO.write)}`));
   refs.stats.innerHTML = stats.join('');
 
+  refs.models.innerHTML = L.ai?.length ? aiHtml(L.ai) : '';
   refs.detail.innerHTML = detailHtml(L);
+  refs.detail.parentElement.hidden = !refs.detail.innerHTML;
   drawChart(id);
 }
 
@@ -622,7 +731,8 @@ function zeroed(L) {
 const shortCpu = n => (n || '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/gi, '').replace(/\s+/g, ' ').trim() || '–';
 const shortGpu = n => (n || '').replace(/^NVIDIA\s+/i, '').replace(/Workstation Edition/i, '').trim() || '–';
 function stat(k, v, pct, color) {
-  return `<div class="stat"><div class="k">${k}</div><div class="v" title="${v.replace(/<[^>]+>/g, '')}">${v}</div>${pct != null ? `<div class="bar"><div style="width:${pct.toFixed(1)}%;--c:${color || 'var(--text-secondary)'}"></div></div>` : ''}</div>`;
+  const w = pct != null && Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)).toFixed(1) : null;
+  return `<div class="stat"><div class="k">${k}</div><div class="v" title="${v.replace(/<[^>]+>/g, '')}">${v}</div>${w != null ? `<div class="bar"><div style="width:${w}%;--c:${color || 'var(--text-secondary)'}"></div></div>` : ''}</div>`;
 }
 
 // AI models loaded in Ollama, LM Studio, ComfyUI, vLLM, llama.cpp… (reported by agents since 1.2.15).
@@ -638,7 +748,7 @@ function aiHtml(ai) {
   return `<div class="section"><h4>Loaded models</h4>${body}</div>`;
 }
 function detailHtml(L) {
-  let h = aiHtml(L.ai);
+  let h = '';
   for (const [i, g] of (L.gpus || []).entries()) {
     const rows = [['Model', esc(g.name)], ['Load', fmtPct(g.usage)], ['Temperature', fmtTemp(g.temp)]];
     if (g.memTotal) rows.push(['VRAM', `${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal, 0)}`]);
@@ -646,9 +756,6 @@ function detailHtml(L) {
     if (g.clockMHz != null) rows.push(['Core clock', `${Math.round(g.clockMHz)} MHz`]);
     if (g.fan != null) rows.push(['Fan', fmtPct(g.fan)]);
     h += `<div class="section gpu-block"><h4>GPU ${(L.gpus.length > 1) ? i : ''}</h4><div class="kv">${rows.map(r => `<span>${r[0]}</span><span>${r[1]}</span>`).join('')}</div></div>`;
-  }
-  if (L.disks?.length) {
-    h += `<div class="section"><h4>Drives</h4>` + L.disks.map(d => stat(esc(d.name + (d.label ? ' · ' + d.label : '')), `${fmtBytes(d.used, 0)} / ${fmtBytes(d.total, 0)} · ${fmtPct(d.used / d.total * 100)}`, d.used / d.total * 100)).join('<div style="height:8px"></div>') + '</div>';
   }
   if (L.temps?.length) {
     h += `<div class="section"><h4>Temperature sensors</h4><div class="kv">${L.temps.map(t => `<span title="${esc(t.parent)}">${esc(t.name)}</span><span>${fmtTemp(t.value)}</span>`).join('')}</div></div>`;
@@ -659,12 +766,13 @@ function detailHtml(L) {
   if (!L.offline && !L.temps?.length && L.platform === 'windows' && L.cpu?.temp == null) {
     h += `<div class="section hint">CPU temperature, fans and motherboard sensors appear here if <b>LibreHardwareMonitor</b> is running on this PC.</div>`;
   }
-  return h || '<div class="section hint">No data yet.</div>';
+  return h;
 }
 
 // ---------- chart (one axis, 0–100%) ----------
 const SERIES = [['cpu', 'CPU', '--cpu'], ['gpu', 'GPU', '--gpu'], ['mem', 'Memory', '--mem']];
 function drawChart(id) {
+  if (simpleRows.has(id)) drawSparklines(id);
   const d = devices.get(id), c = cards.get(id); if (!d || !c) return;
   if (!c.refs.details.open && c.refs.chart.parentNode !== c.refs.activity) return;
   const { canvas, tip, hover } = c.refs;
@@ -803,16 +911,214 @@ function maybeReorder() {
   follow();
 }
 
+const memoryPercent = mem => mem?.total && mem.used != null ? mem.used / mem.total * 100 : null;
+const simpleRows = new Map();
+let simpleView = store.get('simpleView') === '1';
+
+let sortColumn = -1, sortDirection = 1;
+const simpleTip = $('#simpleTip');
+const usageTimers = new Map();
+let hubOffset = 0;
+const hubNow = () => Date.now() + hubOffset;
+const syncHubClock = t => { if (Number.isFinite(t)) hubOffset = t - Date.now(); };
+
+// Track continuous high usage from raw reports only, regardless of the chart range.
+function trackUsage(id, sample) {
+  const state = usageTimers.get(id) || {};
+  for (const [key] of SERIES) {
+    const prior = state[key];
+    const continuous = prior && sample.t >= prior.t && sample.t - prior.t <= 10000;
+    const since = threshold => sample[key] > threshold ? (continuous ? prior[threshold] ?? sample.t : sample.t) : null;
+    state[key] = { t: sample.t, 90: since(90), 95: since(95) };
+  }
+  usageTimers.set(id, state);
+}
+
+function usageLevel(id, key) {
+  const s = usageTimers.get(id)?.[key];
+  if (!s || hubNow() - s.t > 10000) return '';
+  const sustained = threshold => s[threshold] != null && s.t - s[threshold] >= 30000;
+  return sustained(95) ? 'hot' : sustained(90) ? 'warm' : '';
+}
+
+function sortRows() {
+  const table = $('.simple-list');
+  if (!table) return;
+  const body = table.tBodies[0];
+  for (const th of table.tHead.rows[0].cells) {
+    if (th.cellIndex === sortColumn) th.setAttribute('aria-sort', sortDirection === 1 ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  }
+  const rows = [...simpleRows.values()];
+  if (sortColumn >= 0) rows.sort((a, b) => {
+    const x = a.values[sortColumn], y = b.values[sortColumn];
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return sortDirection * (sortColumn ? x - y : x.localeCompare(y, undefined, { numeric: true }));
+  });
+  rows.forEach((row, i) => { if (body.rows[i] !== row) body.insertBefore(row, body.rows[i]); });
+}
+
+function openSimpleDetails(id) {
+  const { el, refs } = createCard(id);
+  const menuBtn = document.createElement('button');
+  menuBtn.className = 'icon-btn menu-btn';
+  menuBtn.title = 'Options';
+  menuBtn.setAttribute('aria-label', 'Device options');
+  menuBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+  menuBtn.addEventListener('click', e => openMenu(e, id));
+  $('.close-btn', refs.details).before(menuBtn);
+  // Keep the modal outside the table so a device list refresh cannot dismiss it.
+  document.body.append(refs.details);
+  const range = document.createElement('span');
+  range.textContent = RANGE_LABEL[simpleRange] || 'last 24 hours';
+  range.style.marginLeft = 'auto';
+  $('.range-sel', refs.details).replaceWith(range);
+  refs.details.addEventListener('close', () => {
+    if (cards.get(id)?.el === el) cards.delete(id);
+    refs.details.remove();
+  }, { once: true });
+  refs.details.showModal();
+  updateCard(id);
+}
+
+function hideSimpleTip() { simpleTip.style.display = 'none'; }
+function showSample(e, id, key, label) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const span = RANGE_MS[simpleRange];
+  const time = Date.now() - span + span * ((e.clientX - rect.left) / rect.width * 150 - 3) / 144;
+  const data = series.get(id);
+  let nearest, distance = Infinity;
+  for (const point of data?.points || []) {
+    const delta = Math.abs(point.t - time);
+    if (point[key] != null && delta < distance) { nearest = point; distance = delta; }
+  }
+  if (!nearest || distance > Math.max(10000, data.resolution * 2, span * 0.025)) return hideSimpleTip();
+  simpleTip.textContent = label + ' ' + Number(nearest[key].toFixed(2)) + '% · ' + new Date(nearest.t).toLocaleString();
+  simpleTip.style.display = 'block';
+  simpleTip.style.left = Math.max(4, Math.min(innerWidth - simpleTip.offsetWidth - 4, e.clientX - simpleTip.offsetWidth / 2)) + 'px';
+  simpleTip.style.top = Math.max(4, e.clientY - simpleTip.offsetHeight - 12) + 'px';
+}
+addEventListener('scroll', hideSimpleTip);
+addEventListener('blur', hideSimpleTip);
+
+function drawSparklines(id) {
+  const row = simpleRows.get(id);
+  const { points = [], resolution = 2000 } = series.get(id) || {};
+  const span = RANGE_MS[rangeOf(id)], start = Date.now() - span;
+  const gap = Math.max(10000, resolution * 3);
+  SERIES.forEach(([key], i) => {
+    const svg = row.cells[i + 1].querySelector('svg');
+    const value = row.cells[i + 1].querySelector('span');
+    value.className = usageLevel(id, key);
+    value.title = value.className ? 'Above ' + (value.className === 'hot' ? 95 : 90) + '% for at least 30 seconds' : '';
+    let path = '', prev = null, end = '';
+    for (const sample of points) {
+      if (sample.t < start || sample[key] == null) { prev = null; continue; }
+      const x = 3 + 144 * (sample.t - start) / span;
+      const y = 25 - 22 * Math.max(0, Math.min(100, sample[key])) / 100;
+      end = x.toFixed(2) + ' ' + y.toFixed(2);
+      path += (prev == null || sample.t - prev > gap ? 'M' : 'L') + end;
+      prev = sample.t;
+    }
+    svg.firstElementChild.setAttribute('d', path);
+    svg.lastElementChild.setAttribute('d', end ? 'M' + end + 'h0' : '');
+  });
+}
+
+function updateSimpleRow(d) {
+  const row = simpleRows.get(d.id);
+  const { cpu, gpus, memory } = d.latest || {};
+  const name = d.name || d.hostname || d.id;
+  row.cells[0].title = name;
+  $('button', row).textContent = name;
+  row.values = [name, cpu?.usage, gpus?.[0]?.usage, memoryPercent(memory)];
+  row.values.slice(1).forEach((value, i) => {
+    const cell = row.cells[i + 1];
+    cell.querySelector('span').textContent = fmtPct(value);
+    cell.querySelector('svg').style.visibility = value == null ? 'hidden' : '';
+  });
+  if (cards.get(d.id)?.refs.details.open) updateCard(d.id);
+  else drawSparklines(d.id);
+}
+
+function renderSimpleList(grid, online) {
+  grid.innerHTML = `<table class="simple-list" aria-label="Online devices">
+    <thead><tr><th><div class="list-controls"><button>Name</button>
+      <select id="simpleRange" aria-label="Chart range for all devices" title="Chart range for all devices">
+        ${Object.keys(RANGE_MS).map(r => `<option${simpleRange === r ? ' selected' : ''}>${r}</option>`).join('')}
+      </select></div></th>
+      ${SERIES.map(([,label,color]) => `<th style="--c:var(${color})"><button>${label}</button></th>`).join('')}
+    </tr></thead><tbody></tbody></table>`;
+  const body = $('tbody', grid);
+  $('#simpleRange').onchange = e => {
+    simpleRange = e.target.value;
+    store.set('simpleRange', simpleRange);
+    series.clear();
+    for (const id of simpleRows.keys()) drawSparklines(id);
+    loadAllSeries(false);
+  };
+  grid.querySelectorAll('thead button').forEach((btn, i) => {
+    btn.onclick = () => {
+      const initial = i === 0 ? 1 : -1;
+      if (sortColumn !== i) { sortColumn = i; sortDirection = initial; }
+      else if (sortDirection === initial) sortDirection *= -1;
+      else sortColumn = -1;
+      sortRows();
+    };
+  });
+  body.onmouseleave = () => { if (sortColumn > 0 && !body.matches(':focus-within')) sortRows(); };
+  for (const d of online) {
+    const row = body.insertRow();
+    row.innerHTML = '<th scope="row"><button aria-haspopup="dialog"></button></th>' + SERIES.map(([, label, color]) =>
+      `<td><div class="reading" style="--c:var(${color})">
+        <svg viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.7" vector-effect="non-scaling-stroke"/><path stroke-width="4" vector-effect="non-scaling-stroke"/></svg><span></span></div></td>`).join('');
+    row.onclick = () => { hideSimpleTip(); openSimpleDetails(d.id); };
+    row.querySelectorAll('svg').forEach((svg, i) => {
+      svg.onmousemove = e => showSample(e, d.id, SERIES[i][0], SERIES[i][1]);
+      svg.onmouseleave = hideSimpleTip;
+    });
+    simpleRows.set(d.id, row);
+    updateSimpleRow(d);
+  }
+  sortRows();
+}
+
+function syncSimpleButton() {
+  const active = simpleView && $('#historyView').hidden && $('#advView').hidden;
+  $('#simpleBtn').classList.toggle('on', active);
+  $('#simpleBtn').setAttribute('aria-pressed', active);
+  $('#simpleBtn').title = active ? 'Show cards' : 'Simple view';
+}
+
+$('#simpleBtn').addEventListener('click', () => {
+  if (drag) return;
+  const previous = new Map([...devices.keys()].map(id => [id, rangeOf(id)]));
+  simpleView = !simpleView || !$('#historyView').hidden || !$('#advView').hidden;
+  store.set('simpleView', simpleView ? '1' : '0');
+  if (!$('#historyView').hidden || !$('#advView').hidden) location.hash = '#/';
+  for (const [id, range] of previous) {
+    if (range !== rangeOf(id)) { series.delete(id); loadSeries(id); }
+  }
+  cards.clear();
+  $('#grid').replaceChildren();
+  renderGrid();
+  syncSimpleButton();
+});
+
 function renderGrid() {
+  hideSimpleTip();
+  simpleRows.clear();
   const grid = $('#grid');
   const list = [...devices.values()].sort((a, b) => ((a.order ?? 1e9) - (b.order ?? 1e9)) || (a.name || '').localeCompare(b.name || ''));
   const online = list.filter(d => d.online);
   // Offline devices leave the grid for the compact list below it; they get a fresh card when they're back.
-  for (const [id, c] of cards) if (!devices.get(id)?.online && drag?.id !== id) { c.el.remove(); cards.delete(id); }
+  for (const [id, c] of cards) if (!devices.get(id)?.online && drag?.id !== id) { if (c.refs.details.open) c.refs.details.close(); c.el.remove(); cards.delete(id); }
   if (!list.length) {
     grid.innerHTML = `<div class="empty"><h2>No devices yet</h2><p>Click the <b>+</b> button (Add device) at the top and run the command on each PC you want to monitor.</p></div>`;
   } else if (!online.length) {
     grid.innerHTML = `<div class="empty small">All devices are offline.</div>`;
+  } else if (simpleView) {
+    renderSimpleList(grid, online);
   } else {
     $('.empty', grid)?.remove();
     online.forEach((d, i) => { const c = cards.get(d.id) || createCard(d.id); if (!drag && grid.children[i] !== c.el) grid.insertBefore(c.el, grid.children[i] || null); updateCard(d.id); });
@@ -875,21 +1181,29 @@ function connect() {
   es.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.type === 'snapshot') {
-      devices.clear(); series.clear();
-      for (const d of m.devices) { devices.set(d.id, d); if (rangeOf(d.id) === '10m') series.set(d.id, { points: d.history || [], resolution: 2000 }); }
+      syncHubClock(m.now);
+      devices.clear(); series.clear(); usageTimers.clear();
+      for (const d of m.devices) { devices.set(d.id, d); for (const point of d.history || []) trackUsage(d.id, point); if (rangeOf(d.id) === '10m') series.set(d.id, { points: d.history || [], resolution: 2000 }); }
       renderGrid(); loadAllSeries(true);
       if (!$('#historyView').hidden) renderHvDevices();
     }
     else if (m.type === 'report') {
+      syncHubClock(m.sample?.t);
       const prev = devices.get(m.id);
+      trackUsage(m.id, m.sample);
       appendSample(m.id, m.sample);
       const wasOnline = prev?.online;
       devices.set(m.id, m.device);
-      if (!prev || !wasOnline) renderGrid(); else updateCard(m.id);
+      if (!prev || !wasOnline || !m.device.online) renderGrid();
+      else if (simpleView) {
+        updateSimpleRow(m.device);
+        if (sortColumn > 0 && !$('.simple-list tbody:hover') && !$('.simple-list tbody:focus-within')) sortRows();
+      }
+      else updateCard(m.id);
       advLive();
     }
     else if (m.type === 'device') { devices.set(m.device.id, m.device); renderGrid(); if (!$('#historyView').hidden) renderHvDevices(); }
-    else if (m.type === 'removed') { devices.delete(m.id); series.delete(m.id); renderGrid(); if (hv.id === m.id && !$('#historyView').hidden) location.hash = '#/'; }
+    else if (m.type === 'removed') { devices.delete(m.id); series.delete(m.id); usageTimers.delete(m.id); renderGrid(); if (hv.id === m.id && !$('#historyView').hidden) location.hash = '#/'; }
     else if (m.type === 'update') {
       latestVersions[m.platform] = m.version; renderGrid(); checkLegacyApp();
       if (appApi?.checkForUpdates) appApi.checkForUpdates().then(renderUpdateButton).catch(() => {});
@@ -897,6 +1211,7 @@ function connect() {
     else if (m.type === 'energySettings') { energy.saved = m.settings; renderPriceRow(); if (!$('#advView').hidden) loadAdv(); }
     else if (m.type === 'order') { for (const [id, o] of Object.entries(m.order)) { const d = devices.get(id); if (d) d.order = o; } renderGrid(); }
     else if (m.type === 'status') {
+      syncHubClock(m.now);
       let changed = false;
       for (const [id, on] of Object.entries(m.online)) { const d = devices.get(id); if (d && d.online !== on) { d.online = on; changed = true; } }
       if (changed) { renderGrid(); if (!$('#historyView').hidden) renderHvDevices(); }
@@ -917,24 +1232,67 @@ function openMenu(e, id, anchor = e.currentTarget) {
   const m = document.createElement('div');
   m.className = 'menu';
   m.innerHTML = `<button data-a="history">History</button><button data-a="rename">Rename</button><button data-a="remove" class="danger">Remove from dashboard</button>`;
-  document.body.appendChild(m);
+  const host = anchor.closest('dialog[open]') || document.body;
+  host.appendChild(m);
   const r = anchor.getBoundingClientRect();
-  m.style.top = (r.bottom + window.scrollY + 4) + 'px';
-  m.style.left = Math.max(8, r.right + window.scrollX - m.offsetWidth) + 'px';
+  if (host !== document.body) {
+    m.style.position = 'fixed';
+    m.style.zIndex = '20';
+    m.style.top = (r.bottom + 4) + 'px';
+    m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+  } else {
+    m.style.top = (r.bottom + window.scrollY + 4) + 'px';
+    m.style.left = Math.max(8, r.right + window.scrollX - m.offsetWidth) + 'px';
+  }
   m.addEventListener('click', async ev => {
     const a = ev.target.dataset.a; m.remove();
     const d = devices.get(id);
     if (a === 'history') location.hash = '#/history/' + encodeURIComponent(id);
     else if (a === 'rename') {
-      const name = prompt('Device name', d.name);
-      if (name) await hubFetch('/api/devices/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
-    } else if (a === 'remove') {
-      if (confirm(`Remove "${d.name}"? If its agent is still running it will re-appear. To stop it, run the uninstall command on that device.`))
+      if (d) openRename(d);
+    } else if (a === 'remove' && d) {
+      if (confirm(`Remove "${d.name || d.hostname || d.id}"? Its remote access will be revoked (the hub's own local agent will reappear if still running). To stop reporting on that device, uninstall the agent there.`))
         await hubFetch('/api/devices/' + encodeURIComponent(id), { method: 'DELETE' });
     }
   });
 }
 document.addEventListener('click', () => document.querySelector('.menu')?.remove());
+
+const renameDlg = $('#renameDlg'), deviceName = $('#deviceName');
+function openRename(d) {
+  renameDlg.dataset.id = d.id;
+  deviceName.value = d.name || d.hostname || d.id;
+  $('#renameError').textContent = '';
+  renameDlg.showModal();
+  deviceName.select();
+}
+$('#renameCancel').onclick = () => renameDlg.close();
+renameDlg.oncancel = e => { if (deviceName.disabled) e.preventDefault(); };
+$('#renameForm').onsubmit = async e => {
+  e.preventDefault();
+  if (deviceName.disabled) return;
+  const name = deviceName.value.trim();
+  const error = $('#renameError');
+  if (!name) {
+    error.textContent = 'Enter a device name.';
+    deviceName.focus();
+    return;
+  }
+  error.textContent = '';
+  deviceName.disabled = $('#renameSave').disabled = $('#renameCancel').disabled = true;
+  try {
+    const res = await hubFetch('/api/devices/' + encodeURIComponent(renameDlg.dataset.id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    });
+    if (!res.ok) throw new Error();
+    renameDlg.close();
+  } catch {
+    error.textContent = 'Could not save the name. Check your hub connection and try again.';
+  } finally {
+    deviceName.disabled = $('#renameSave').disabled = $('#renameCancel').disabled = false;
+    if (renameDlg.open) deviceName.focus();
+  }
+};
 
 // ---------- add device dialog ----------
 let osTab = 'win';
@@ -951,6 +1309,10 @@ function renderAddTailscale(r) {
     $('#tsAddHint').textContent = r.autoJoin
       ? `Hub address: ${r.httpsUrl} — open Device Monitor on any computer signed in to your Tailscale account and click Connect.`
       : `Hub address: ${r.httpsUrl} — auto-connect is off; paste an invitation below to connect a device.`;
+    $('#enableHttps').hidden = true;
+  } else if (r.running && !r.dnsName) {
+    $('#tsAddTitle').textContent = `Tailscale running${r.account ? ' · ' + r.account : ''}`;
+    $('#tsAddHint').textContent = 'Tailscale is running, but MagicDNS is turned off for your tailnet. Turn it on in Tailscale to enable HTTPS.';
     $('#enableHttps').hidden = true;
   } else if (r.running) {
     $('#tsAddTitle').textContent = `Tailscale running${r.account ? ' · ' + r.account : ''}`;
@@ -1070,11 +1432,12 @@ $('#copyBtn').addEventListener('click', e => copyFrom(e.currentTarget, '#cmd'));
 $('#copyView').addEventListener('click', e => copyFrom(e.currentTarget, '#viewUrl'));
 
 // ---------- card chart range: each card has its own (10 min / 60 min / 6 h) ----------
-const RANGE_MS = { '10m': 10 * 60e3, '1h': 60 * 60e3, '6h': 6 * 3600e3 };
+const RANGE_MS = { '10m': 10 * 60e3, '1h': 60 * 60e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
 const RANGE_LABEL = { '10m': 'last 10 min', '1h': 'last 60 min', '6h': 'last 6 hours' };
 const DEFAULT_RANGE = RANGE_MS[store.get('range')] ? store.get('range') : '10m';   // the old dashboard-wide setting
 const cardRanges = (() => { try { return JSON.parse(store.get('cardRanges')) || {}; } catch { return {}; } })();
-const rangeOf = id => RANGE_MS[cardRanges[id]] ? cardRanges[id] : DEFAULT_RANGE;
+let simpleRange = Object.hasOwn(RANGE_MS, store.get('simpleRange')) ? store.get('simpleRange') : DEFAULT_RANGE;
+const rangeOf = id => simpleView ? simpleRange : RANGE_MS[cardRanges[id]] ? cardRanges[id] : DEFAULT_RANGE;
 const series = new Map();   // id -> { points, resolution } for that card's range
 
 function setRange(id, r) {
@@ -1123,12 +1486,15 @@ const hv = { id: null, range: store.get('hvRange') || '6h', from: 0, to: 0, zoom
 if (!HV_RANGES[hv.range]) hv.range = '6h';
 
 function route() {
+  hideSimpleTip();
+  $('.device-details[open]')?.close();
   const m = location.hash.match(/^#\/history\/(.+)$/);
   if (m) { closeAdvanced(); openHistory(decodeURIComponent(m[1])); }
   else {
     closeHistory();
     if (location.hash === '#/advanced') openAdvanced(); else closeAdvanced();
   }
+  syncSimpleButton();
   for (const [btn, view] of [['#historyBtn', '#historyView'], ['#advBtn', '#advView']]) {
     const on = !$(view).hidden;
     $(btn).classList.toggle('on', on); $(btn).setAttribute('aria-pressed', on);
@@ -1184,10 +1550,12 @@ async function loadHistory() {
   const seq = ++hv.seq;
   const w = Math.min(1200, Math.max(200, Math.round(($('#hvCharts').clientWidth || 900))));
   try {
-    const r = await (await hubFetch(`/api/history/${encodeURIComponent(hv.id)}?from=${Math.round(hv.from)}&to=${Math.round(hv.to)}&points=${w}`)).json();
+    const res = await hubFetch(`/api/history/${encodeURIComponent(hv.id)}?from=${Math.round(hv.from)}&to=${Math.round(hv.to)}&points=${w}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const r = await res.json();
     if (seq !== hv.seq) return;
     hv.points = r.points || []; hv.resolution = r.resolution || 60e3;
-  } catch { hv.points = []; }
+  } catch { if (seq !== hv.seq) return; hv.points = []; }
   buildHvCharts(); renderTiles(); drawHv();
 }
 
@@ -1219,7 +1587,7 @@ function renderTiles() {
 function buildHvCharts() {
   const box = $('#hvCharts');
   const present = HV_CHARTS.map(c => ({ ...c, series: c.series.filter(([k]) => hv.points.some(p => p[k] != null)) })).filter(c => c.series.length);
-  if (!present.length) { box.innerHTML = `<div class="hv-chart hv-empty">No history for this time range yet. Data is recorded while the device is online.</div>`; hv.charts = []; return; }
+  if (!present.length) { delete box.dataset.sig; box.innerHTML = `<div class="hv-chart hv-empty">No history for this time range yet. Data is recorded while the device is online.</div>`; hv.charts = []; return; }
   const sig = present.map(c => c.title + c.series.map(s => s[0]).join()).join('|');
   if (box.dataset.sig === sig) { hv.charts.forEach((c, i) => c.cfg = present[i]); return; }
   box.dataset.sig = sig;
@@ -1326,8 +1694,10 @@ function drawHvChart(ch) {
         rows.push(`<div class="row" style="--c:var(${v})">${label} <b>${cfg.fmt(best[k])}</b>${peak}</div>`);
       }
       if (rows.length) {
-        const res = hv.resolution > 2500 ? ` · ${hv.resolution >= 3600e3 ? Math.round(hv.resolution / 3600e3) + ' h' : Math.round(hv.resolution / 60e3) + ' min'} avg` : '';
-        tip.innerHTML = `<div class="t">${new Date(best.t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', second: hv.resolution <= 2500 ? '2-digit' : undefined })}${res}</div>` + rows.join('');
+        const res = hv.resolution > 2500
+          ? ` · ${hv.resolution >= 3600e3 ? Math.round(hv.resolution / 3600e3) + ' h' : hv.resolution >= 60e3 ? Math.round(hv.resolution / 60e3) + ' min' : Math.round(hv.resolution / 1000) + ' s'} avg`
+          : '';
+        tip.innerHTML = `<div class="t">${new Date(best.t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', second: hv.resolution < 60e3 ? '2-digit' : undefined })}${res}</div>` + rows.join('');
         tip.style.display = 'block';
         const tw = tip.offsetWidth;
         tip.style.left = (px + 12 + tw > W ? px - tw - 12 : px + 12) + 'px';
@@ -1374,6 +1744,10 @@ function renderSettingsTailscale(r) {
     btn.textContent = 'Turn off'; btn.dataset.enable = '0'; btn.hidden = !r.canConfigure; btn.disabled = false;
     autoRow.hidden = !r.canConfigure;
     $('#setTsAuto').checked = r.autoJoin !== false;
+  } else if (r.running && !r.dnsName) {
+    urlEl.hidden = true;
+    hintEl.textContent = 'Tailscale is running, but MagicDNS is turned off for your tailnet. Turn it on in Tailscale to enable HTTPS.';
+    btn.hidden = true; autoRow.hidden = true;
   } else if (r.running) {
     urlEl.hidden = true;
     hintEl.textContent = 'Tailscale is running, but HTTPS is turned off for this hub.';
@@ -1425,9 +1799,14 @@ if (revokeSessions && nativeDashboard) appApi?.getSettings().then(s => { revokeS
 if (revokeSessions) revokeSessions.onclick = async () => { if (confirm('Revoke all browser sessions and pending invitations?')) await hubFetch('/api/sessions/revoke',{method:'POST'}); };
 $('#settingsBtn').addEventListener('click', openSettings);
 $('#setDone').addEventListener('click', () => $('#settingsDlg').close());
+let copyLinkTimer = null;
 $('#setCopy').addEventListener('click', async e => {
-  await appApi.copyLink();
-  e.currentTarget.textContent = 'Copied'; setTimeout(() => { $('#setCopy').textContent = 'Copy'; }, 1500);
+  const btn = e.currentTarget;
+  let ok = false;
+  try { ok = !!(await appApi.copyLink()); } catch {}
+  btn.textContent = ok ? 'Copied' : 'Failed';
+  clearTimeout(copyLinkTimer);
+  copyLinkTimer = setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
 });
 const FW_TEXT = {
   ok: ['Devices on your local network can reach the dashboard (they still need the dashboard link). Nothing else is let in.', 'Allowed ✓'],
@@ -1452,13 +1831,21 @@ $('#setStartup').addEventListener('change', async e => {
 });
 $('#setStartMin').addEventListener('change', async e => { e.target.checked = await appApi.setStartMinimized(e.target.checked); });
 $('#setTsBtn').addEventListener('click', async () => {
-  const b = $('#setTsBtn'), enable = b.dataset.enable === '1';
+  const b = $('#setTsBtn'), enable = b.dataset.enable === '1', prevLabel = b.textContent;
   b.disabled = true; b.textContent = enable ? 'Enabling…' : 'Turning off…';
   try {
-    const r = await (await hubFetch('/api/remote/https', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enable }) })).json();
-    if (!r.ok) { $('#setTsHint').textContent = r.enableUrl || r.error || 'Could not update Tailscale.'; }
+    let r = null;
+    try {
+      const res = await hubFetch('/api/remote/https', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enable }) });
+      r = await res.json().catch(() => null);
+      if (!res.ok) r = { ok: false, error: r?.error || 'Could not update Tailscale.' };
+    } catch { r = { ok: false, error: 'Could not update Tailscale.' }; }
     const fresh = await hubFetch('/api/remote?fresh=1').then(x => x.ok ? x.json() : null).catch(() => null);
-    renderSettingsTailscale(fresh);
+    if (fresh || r?.status) renderSettingsTailscale(fresh || r.status);
+    else b.textContent = prevLabel;
+    if (!r?.ok) {
+      $('#setTsHint').textContent = r?.error && r?.enableUrl ? `${r.error} ${r.enableUrl}` : r?.enableUrl || r?.error || 'Could not update Tailscale.';
+    }
     const s = await appApi?.getSettings?.().catch(() => null);
     if (s) { $('#setLink').textContent = s.shareUrl || ''; $('#setLinkRow').hidden = !s.shareUrl; }
   } finally { b.disabled = false; }
@@ -1476,11 +1863,16 @@ $('#setQuit').addEventListener('click', () => appApi.quit());
 // ---------- updates (Settings → Updates) ----------
 const latestVersions = {};   // platform -> newest published version (from the hub)
 const platformKey = p => (p === 'windows' ? 'windows' : p === 'macos' ? 'mac' : null);
+function newerVersion(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+}
 function versionLabel(d) {
   const v = d.latest?.appVersion;
   if (!v) return null;
   const want = latestVersions[platformKey(d.platform)];
-  return want && want !== v ? `v${v} → ${want}` : `v${v}`;
+  return want && newerVersion(want, v) ? `v${v} → ${want}` : `v${v}`;
 }
 async function loadLatestVersions() {
   for (const p of ['windows', 'mac']) {
@@ -1632,8 +2024,16 @@ function fmtPrice(s) {
   const rates = [s.rate, ...s.tou.map(p => p.rate)];
   return `${fmtKwhPrice(Math.min(...rates), s.currency)}–${fmtKwhPrice(Math.max(...rates), s.currency)}/kWh by time of day`;
 }
-// Average price over a day, weighting each time-of-use period by its hours.
-const dayRate = s => s.rate + (s.tou || []).reduce((a, p) => a + (p.to - p.from) * (p.rate - s.rate), 0) / 24;
+// Average price over a day, matching the hub's first-match lookup so overlaps never double-count.
+function dayRate(s) {
+  if (!s.tou?.length) return s.rate;
+  let sum = 0;
+  for (let i = 0; i < 96; i++) {
+    const h = i / 4;
+    sum += s.tou.find(p => h >= p.from && h < p.to)?.rate ?? s.rate;
+  }
+  return sum / 96;
+}
 const fmtHour = h => h === 24 ? 'midnight' : h === 12 ? 'noon' : `${h % 12 || 12}${h % 1 ? ':' + String((h % 1) * 60).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`;
 const fmtW = w => w == null ? '–' : w >= 1000 ? (w / 1000).toFixed(2) + ' kW' : Math.round(w) + ' W';
 const fmtKwh = k => (k == null ? '–' : k < 10 ? k.toFixed(2) : k < 100 ? k.toFixed(1) : Math.round(k).toLocaleString()) + ' kWh';
@@ -1672,18 +2072,27 @@ function renderTou(list, base) {
     <button class="icon-btn" data-k="del" title="Remove" aria-label="Remove"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')
     + `<div class="tou-row"><span class="tou-other">All other hours</span><input data-k="base" type="number" min="0" step="0.001" inputmode="decimal" value="${base}" aria-label="Price per kWh for all other hours"><span class="hint">per kWh</span><span></span></div>`;
 }
+function readTouRows() {
+  return [...$('#setTou').children].filter(r => !$('[data-k=base]', r)).map(r => ({
+    r, p: { from: +$('[data-k=from]', r).value, to: +$('[data-k=to]', r).value, rate: parseFloat($('[data-k=rate]', r).value) },
+  }));
+}
 function saveTou() {
-  const rows = [...$('#setTou').children].filter(r => !$('[data-k=base]', r)), tou = [];
-  const base = parseFloat($('#setTou [data-k=base]').value), baseOk = base > 0 && base <= 1000;
-  $('#setTou [data-k=base]').parentElement.classList.toggle('bad', !baseOk);
-  for (const r of rows) {
-    const p = { from: +$('[data-k=from]', r).value, to: +$('[data-k=to]', r).value, rate: parseFloat($('[data-k=rate]', r).value) };
-    const ok = p.from < p.to && p.rate > 0 && p.rate <= 1000;
+  const entries = readTouRows();
+  const baseEl = $('#setTou [data-k=base]');
+  const base = parseFloat(baseEl.value), baseOk = base > 0 && base <= 1000;
+  baseEl.parentElement.classList.toggle('bad', !baseOk);
+  let allOk = baseOk;
+  for (let i = 0; i < entries.length; i++) {
+    const { r, p } = entries[i];
+    const valid = p.from < p.to && p.rate > 0 && p.rate <= 1000;
+    const overlaps = valid && entries.some((other, j) => j !== i && other.p.from < other.p.to && p.from < other.p.to && other.p.from < p.to);
+    const ok = valid && !overlaps;
     r.classList.toggle('bad', !ok);
-    if (ok) tou.push(p);
+    if (!ok) allOk = false;
   }
-  if (tou.length < rows.length || !baseOk) return;   // wait until every row makes sense
-  const s = priceSettings();
+  if (!allOk) return;   // wait until every row is valid and non-overlapping
+  const tou = entries.map(e => e.p), s = priceSettings();
   if (!tou.length) return setPriceMode('flat');
   saveEnergySettings({ region: s.region, rate: base, currency: s.currency, tou });
 }
@@ -1699,9 +2108,19 @@ $('#setPriceMode').addEventListener('click', e => { const b = e.target.closest('
 $('#setTou').addEventListener('change', saveTou);
 $('#setTou').addEventListener('click', e => { if (e.target.closest('[data-k=del]')) { e.target.closest('.tou-row').remove(); saveTou(); } });
 $('#setTouAdd').addEventListener('click', () => {
-  const s = priceSettings(), last = s.tou?.[s.tou.length - 1];
-  const from = last && last.to < 24 ? last.to : 0;
-  renderTou([...(s.tou || []), { from, to: Math.min(24, from + 1), rate: s.rate }], s.rate);
+  const s = priceSettings();
+  const current = readTouRows().map(e => e.p);
+  const base = parseFloat($('#setTou [data-k=base]')?.value);
+  const baseRate = base > 0 && base <= 1000 ? base : s.rate;
+  if (current.length >= 12) return;
+  const start = current.length && current[current.length - 1].to < 24 ? Math.ceil(current[current.length - 1].to) : 0;
+  let from = null;
+  for (let i = 0; i < 24; i++) {
+    const h = (start + i) % 24;
+    if (!current.some(p => p.from < p.to && h < p.to && p.from < h + 1)) { from = h; break; }
+  }
+  if (from == null) return;
+  renderTou([...current, { from, to: from + 1, rate: baseRate }], baseRate);
   saveTou();
 });
 async function saveEnergySettings(s) {
@@ -1758,8 +2177,9 @@ $('#advRange').addEventListener('click', e => {
 function advBounds() {
   const out = [], end = new Date();
   if (adv.range === '24h') {
-    end.setMinutes(0, 0, 0); end.setHours(end.getHours() + 1);
-    for (let i = 24; i >= 0; i--) { const d = new Date(end); d.setHours(end.getHours() - i); out.push(d.getTime()); }
+    end.setMinutes(0, 0, 0);
+    const top = end.getTime() + 3600e3;
+    for (let i = 24; i >= 0; i--) out.push(top - i * 3600e3);
   } else {
     end.setHours(24, 0, 0, 0);
     for (let i = adv.range === '30d' ? 30 : 7; i >= 0; i--) { const d = new Date(end); d.setDate(end.getDate() - i); out.push(d.getTime()); }
@@ -1769,7 +2189,9 @@ function advBounds() {
 async function loadAdv() {
   const seq = ++adv.seq;
   try {
-    const r = await (await hubFetch('/api/energy?bounds=' + advBounds().join(','))).json();
+    const res = await hubFetch('/api/energy?bounds=' + advBounds().join(','));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const r = await res.json();
     if (seq !== adv.seq) return;
     adv.data = r; energy.saved = r.settings;
   } catch { if (seq !== adv.seq) return; }
@@ -1871,7 +2293,7 @@ function drawAdvChart() {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   tip.style.display = 'none';
-  const data = adv.data; if (!data) return;
+  const data = adv.data; if (!data?.bounds?.length) return;
   const rows = advRows().filter(r => r.s?.wh), n = data.bounds.length - 1;
   const totals = Array.from({ length: n }, (_, i) => rows.reduce((a, r) => a + r.s.buckets[i], 0) / 1000);
   const yMax = niceMax(Math.max(...totals, 0.001) * 1.1);

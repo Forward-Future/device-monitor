@@ -83,13 +83,14 @@ function listDownloads() {
   const list = fs.readdirSync(DOWNLOADS_DIR)
     .filter(f => /\.(exe|dmg|zip)$/i.test(f))
     .map(f => {
-      const st = fs.statSync(path.join(DOWNLOADS_DIR, f));
+      let st; try { st = fs.statSync(path.join(DOWNLOADS_DIR, f)); } catch { return null; }
       const platform = /\.exe$/i.test(f) ? 'windows' : 'mac';
       // The signed manifest's hash lets a user verify a browser download by hand.
       const m = manifests[platform];
       const sha256 = m && m.file === f && /^[0-9a-f]{64}$/.test(m.sha256 || '') ? m.sha256 : null;
       return { name: f, platform, size: st.size, modified: st.mtimeMs, sha256 };
     })
+    .filter(Boolean)
     .sort((a, b) => b.modified - a.modified);
   dlCache = { at: Date.now(), list };
   return list;
@@ -109,7 +110,7 @@ const announceUpdates = () => {
   for (const platform of UPDATE_PLATFORMS) { const m = readManifest(platform); if (m) broadcast({ type: 'update', platform, version: m.version }); }
 };
 let downloadsWatch = null;
-try { downloadsWatch = fs.watch(DOWNLOADS_DIR, () => { clearTimeout(watchTimer); watchTimer = setTimeout(announceUpdates, 2000); }); } catch {}
+try { downloadsWatch = fs.watch(DOWNLOADS_DIR, () => { dlCache.at = 0; clearTimeout(watchTimer); watchTimer = setTimeout(() => { dlCache.at = 0; announceUpdates(); }, 2000); }); } catch {}
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const config = readJson(CONFIG_FILE, {});
@@ -174,7 +175,7 @@ async function streamDashboard(req, res) {
   res.setTimeout(15000, () => res.destroy());
   res.writeHead(200, { ...sec.BASE_HEADERS, 'Content-Type':'text/event-stream', 'Cache-Control':'no-store', Connection:'keep-alive' });
   // Preserve the existing snapshot event without materializing a whole fleet per socket.
-  await snapshotChunk(res, 'data: {"type":"snapshot","devices":[');
+  await snapshotChunk(res, `data: {"type":"snapshot","now":${Date.now()},"devices":[`);
   let separator = '';
   for (const id of Object.keys(registry)) {
     if (!registry[id]) continue;
@@ -191,7 +192,8 @@ async function streamDashboard(req, res) {
 }
 const statusTimer = setInterval(() => {
   // Heartbeat + lets clients notice devices that went offline.
-  broadcast({ type: 'status', online: Object.fromEntries(Object.keys(registry).map(id => [id, Date.now() - (registry[id].lastSeen || 0) < OFFLINE_MS])) });
+  const now = Date.now();
+  broadcast({ type: 'status', now, online: Object.fromEntries(Object.keys(registry).map(id => [id, now - (registry[id].lastSeen || 0) < OFFLINE_MS])) });
 }, 3000);
 
 // ---- Helpers --------------------------------------------------------------
@@ -374,12 +376,17 @@ function handleReport(raw, signingKey) {
 // ---- Remote access (Tailscale) -----------------------------------------------------
 let remote = { installed: false };
 let lastRefresh = 0;
+let remoteBackoff = 5000;
 function refreshRemote() {
   lastRefresh = Date.now();
-  return !tsApi ? Promise.resolve(remote) : tsApi.status(PORT).then(s => (remote = s), () => remote);
+  return !tsApi ? Promise.resolve(remote) : tsApi.status(PORT).then(s => {
+    remote = s;
+    remoteBackoff = s?.state === 'Unavailable' ? Math.min(60000, remoteBackoff * 2) : 5000;
+    return remote;
+  }, () => remote);
 }
 const remoteTimer = setInterval(() => {
-  if (remote.state === 'Unavailable' || Date.now() - lastRefresh >= 60000) refreshRemote();
+  if (Date.now() - lastRefresh >= (remote.state === 'Unavailable' ? remoteBackoff : 60000)) refreshRemote();
 }, 5000);
 function preferredHubUrl() {
   return publicOrigin() || localOrigin();
@@ -472,7 +479,9 @@ function validEnergySettings(b) {
     if (from == null || to == null || from >= to || !r) return null;
     tou.push({ from, to, rate: r });
   }
-  return { region, rate, currency, tou: tou.sort((x, y) => x.from - y.from) };
+  tou.sort((x, y) => x.from - y.from);
+  if (tou.some((p, i) => i && p.from < tou[i - 1].to)) return null;
+  return { region, rate, currency, tou };
 }
 
 // ---- Routes ---------------------------------------------------------------
@@ -818,10 +827,15 @@ if (require.main === module) {
       if (!process.stdout.isTTY) throw new Error('Use an interactive terminal to display an invitation.');
       console.log(localOperatorLink(path.join(__dirname, 'data'), port));
     })().catch(e => { console.error(e.message); process.exitCode = 1; });
-  } else startHub({ port, headlessInvites:true }).then(hub => {
-    console.log('Device Monitor hub listening locally on port ' + hub.port + '. Run node server.js --invite to open a dashboard.');
-    if (!process.env.NO_LOCAL_AGENT) startAgent({ hub: 'http://127.0.0.1:' + hub.port, token: hub.agentToken, scriptDir: path.join(__dirname, 'agent') });
-  }, e => { console.error(e.message); process.exitCode = 1; });
-  process.on('SIGINT', () => process.exit());
-  process.on('SIGTERM', () => process.exit());
+  } else {
+    let activeHub = null;
+    startHub({ port, headlessInvites:true }).then(hub => {
+      activeHub = hub;
+      console.log('Device Monitor hub listening locally on port ' + hub.port + '. Run node server.js --invite to open a dashboard.');
+      if (!process.env.NO_LOCAL_AGENT) startAgent({ hub: 'http://127.0.0.1:' + hub.port, token: hub.agentToken, scriptDir: path.join(__dirname, 'agent') });
+    }, e => { console.error(e.message); process.exitCode = 1; });
+    const shutdown = () => { const h = activeHub; activeHub = null; try { h?.close(); } finally { process.exit(); } };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  }
 }

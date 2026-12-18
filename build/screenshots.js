@@ -140,11 +140,42 @@ const browsers = [
   await go('', 5000);
   await resize(430);   // just the row of cards
   await shot('dashboard');
-  // One card with Details open: sensors and the AI models loaded on the GPU.
-  await resize(1800);
-  await evaluate(`document.querySelector('.card[data-id="spark"] details').open = true`);
-  await shot('card-details', '.card[data-id="spark"]');
+  // Compare within one browser task so a live report cannot land between views.
+  const match = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.card')].map(c =>
+      [c.querySelector('.name').textContent, ...[...c.querySelectorAll('.metric strong')].map(m => m.textContent)]);
+    document.querySelector('#simpleBtn').click();
+    const rows = [...document.querySelectorAll('.simple-list tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim()));
+    const charts = document.querySelectorAll('.simple-list svg path:first-child');
+    const trends = [...charts].filter(p => p.getAttribute('d')?.includes('L'));
+    const table = document.querySelector('.simple-list');
+    const gpu = table.tHead.rows[0].cells[2].querySelector('button');
+    for (const direction of ['descending', 'ascending']) {
+      gpu.click();
+      const sorted = Array.from(table.tBodies[0].rows, row => row.cells[2].textContent.trim());
+      if (gpu.parentElement.getAttribute('aria-sort') !== direction || sorted.pop() !== '–') return false;
+      const sign = direction === 'descending' ? -1 : 1;
+      if (sorted.some((value, i) => i && sign * (parseInt(value) - parseInt(sorted[i-1])) < 0)) return false;
+    }
+    gpu.click();
+    const first = table.tBodies[0].rows[0];
+    first.click();
+    const dialog = document.querySelector('.device-details[open]');
+    if (!dialog || dialog.querySelector('h3').textContent !== first.cells[0].textContent) return false;
+    dialog.close();
+    if (document.querySelector('#simpleRange').options.length !== 4) return false;
+    document.querySelector('#simpleBtn').click();
+    return charts.length === cards.length * 3 && trends.length > 0 && cards.length > 0 && JSON.stringify(rows) === JSON.stringify(cards);
+  })()`);
+  if (!match.result?.value) throw new Error('Simple view differs from cards');
+  // Opening Details must leave every dashboard card in place.
   await resize(H);
+  const bounds = async () => (await evaluate(`JSON.stringify([...document.querySelectorAll('.card')].map(c => c.getBoundingClientRect()))`)).result.value;
+  const before = await bounds();
+  await evaluate(`document.querySelector('.card[data-id="spark"] .show-details').click()`);
+  await shot('card-details', '.device-details[open]');
+  if (before !== await bounds()) throw new Error('Opening Details shifted the dashboard');
+  await evaluate(`document.querySelector('.device-details[open]').close()`);
   await go('#/history/spark', 4000);
   await shot('history');
   await go('#/advanced', 4000);
