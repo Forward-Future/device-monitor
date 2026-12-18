@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download Device Monitor</title>
+<script src="/theme.js"></script>
 <style>
-  :root { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #232321; --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781; --border: rgba(255,255,255,0.10); --accent: #9085e9; }
+  :root { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #232321; --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781; --border: rgba(255,255,255,0.10); --accent: #9085e9; --on-accent: #0b0b0b; --inset: #0b0b0b; }
+  :root[data-theme="light"] { color-scheme: light; --page: #f5f5f2; --surface-1: #ffffff; --surface-2: #eae9e4; --text-primary: #1a1a18; --text-secondary: #4a4943; --text-muted: #62605a; --border: rgba(0,0,0,0.13); --accent: #5b4fd1; --on-accent: #ffffff; --inset: #f7f7f4; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--text-primary); font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif; }
   main { max-width: 640px; margin: 0 auto; padding: 56px 24px; }
@@ -20,10 +22,10 @@
   .name { font-weight: 600; }
   .meta { color: var(--text-muted); font-size: 13px; }
   a.btn { display: inline-block; text-decoration: none; color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 16px; font-weight: 600; }
-  a.btn.primary { background: var(--accent); color: #0b0b0b; border-color: transparent; }
+  a.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   ol { color: var(--text-secondary); padding-left: 20px; margin: 14px 0 0; }
   ol li { margin: 4px 0; }
-  code { font: 13px/1.5 Consolas, ui-monospace, monospace; background: #0b0b0b; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+  code { font: 13px/1.5 Consolas, ui-monospace, monospace; background: var(--inset); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
   .cmd { display: block; padding: 10px 12px; word-break: break-all; margin-top: 10px; user-select: all; }
   .muted { color: var(--text-muted); font-size: 13px; }
   h2 { font-size: 15px; margin: 30px 0 10px; color: var(--text-secondary); font-weight: 600; }

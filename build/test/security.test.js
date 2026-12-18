@@ -868,3 +868,41 @@ test('alerts persist dailyCost firing day across restarts and flush pending logs
   assert.equal(a2.events.length,1);
   a2.close();
 });
+
+test('appearance is chosen per viewer, follows the system only when asked, and starts dark',async t=>{
+  const {call}=await fixture(t);
+  assert.equal((await call('/theme.js')).status,200);   // the sign-in page needs it too
+  const source=fs.readFileSync(path.join(root,'public/theme.js'),'utf8');
+  function open({app,stored=null,light=false}) {
+    const html={dataset:{}};let changed;
+    const system={matches:light,addEventListener:(_,fn)=>{changed=fn;}};
+    const ctx={window:{deviceMonitorApp:app},document:{documentElement:html,querySelector:()=>null},localStorage:{getItem:()=>stored},
+      matchMedia:()=>system,Event:class{},dispatchEvent(){}};
+    vm.runInNewContext(source,ctx);
+    return {theme:()=>html.dataset.theme,set:v=>vm.runInNewContext(`appearance.set('${v}')`,ctx),system:on=>{system.matches=on;changed();}};
+  }
+  assert.equal(open({light:true}).theme(),'dark');
+  assert.equal(open({light:true,stored:'nonsense'}).theme(),'dark');
+  assert.equal(open({stored:'light'}).theme(),'light');
+  assert.equal(open({stored:'dark',app:{prefs:{theme:'light'}}}).theme(),'light');   // the desktop app's own copy wins
+  const page=open({stored:'system',light:true});
+  assert.equal(page.theme(),'light');page.system(false);assert.equal(page.theme(),'dark');
+  page.set('light');assert.equal(page.theme(),'light');page.system(false);assert.equal(page.theme(),'light');
+  page.set('system');assert.equal(page.theme(),'dark');
+});
+test('light theme text and graph colours stay readable',()=>{
+  const css=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
+  const light=/:root\[data-theme="light"\] \{([^}]*)\}/.exec(css)[1];
+  const lum=name=>{
+    const hex=new RegExp(`--${name}: #([0-9a-f]{3,6});`).exec(light)[1].replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3');
+    const [r,g,b]=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    return 0.2126*r+0.7152*g+0.0722*b;
+  };
+  const ratio=(a,b)=>{const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
+  const need=(min,names,surfaces)=>{for(const n of names)for(const s of surfaces)assert.ok(ratio(n,s)>=min,`${n} on ${s}: ${ratio(n,s).toFixed(2)}`);};
+  need(4.5,['text-primary','text-secondary','text-muted'],['page','surface-1','surface-2','card','panel','inset','grid']);
+  need(4.5,['text-label','text-dim','text-task','warning','serious','warm','hot','danger','danger-text','good'],['card','panel']);
+  need(4.5,['on-accent'],['accent']);
+  need(3,['cpu','gpu','mem'],['card','inset','grid','axis']);
+  need(3,['accent','device-5','device-6','device-7','device-8','online'],['card','inset','grid']);
+});

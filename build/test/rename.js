@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
       const html = sec.htmlWithNonce(read('index.html'));
       return new Response(html.body, { headers: { ...sec.BASE_HEADERS, ...html.headers, 'Content-Type':'text/html; charset=utf-8' } });
     }
-    if (url.pathname === '/session.js') return new Response(read('session.js'), {headers:{'Content-Type':'text/javascript'}});
+    if (['/session.js', '/theme.js'].includes(url.pathname)) return new Response(read(url.pathname), {headers:{'Content-Type':'text/javascript'}});
     if (url.pathname === '/api/stream') return new Response(new ReadableStream({
       start(controller) { events = controller; send({ type: 'snapshot', devices: [device] }); }
     }), {headers:{'Content-Type':'text/event-stream'}});
