@@ -29,6 +29,7 @@ const TRAY_ICON = path.join(__dirname, 'build', IS_MAC ? 'trayTemplate.png' : 't
 // PowerShell can't read files inside app.asar, so the agent ships unpacked.
 const AGENT_DIR = path.join(__dirname, 'agent').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 
+let trayMenu = null;
 let win = null, tray = null, hub = null, agent = null, updater = null, quitting = false;
 let clientTrust = null, dashboardSession;
 const IS_WIN = process.platform === 'win32';
@@ -328,7 +329,8 @@ function buildTrayMenu() {
 
   items.push({ label: IS_MAC ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: startupEnabled(), enabled: app.isPackaged, click: m => setStartup(m.checked) });
   items.push({ label: 'Quit', click: () => { quitting = true; app.quit(); } });
-  tray.setContextMenu(Menu.buildFromTemplate(items));
+  trayMenu = Menu.buildFromTemplate(items);
+  if (!IS_MAC) tray.setContextMenu(trayMenu);
   tray.setToolTip(settings.mode === 'host' ? 'Device Monitor — hosting' : settings.mode === 'client' ? 'Device Monitor — connected' : 'Device Monitor');
 }
 
@@ -465,8 +467,9 @@ if (!app.requestSingleInstanceLock()) {
     const trayImage = nativeImage.createFromPath(TRAY_ICON);
     if (IS_MAC) trayImage.setTemplateImage(true);
     tray = new Tray(trayImage);
-    // macOS opens the context menu on a normal click. Let the user choose Open or Quit.
-    if (!IS_MAC) tray.on('click', showWindow);
+    tray.on('click', showWindow);
+    // An attached macOS menu would intercept the primary click.
+    if (IS_MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu));
     buildTrayMenu();
     if (settings.mode) {
       try { await startServices(); } catch (e) { console.error('failed to start services', e); }
