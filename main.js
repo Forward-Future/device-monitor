@@ -1,7 +1,7 @@
 // Device Monitor desktop app (Electron).
 //  - "Host" mode: runs the hub on this PC (dashboard + API on port 7777) and monitors this PC.
 //  - "Connect" mode: monitors this PC, reports to a hub elsewhere, and shows that hub's dashboard.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, clipboard, Notification, session, screen, protocol, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, clipboard, Notification, session, screen, protocol, dialog, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -81,7 +81,29 @@ ipcMain.on('dm:pref-set', (e, k, v) => {
   if (v != null && !(k in prefs) && Object.keys(prefs).length >= 50) return;
   if (v == null) delete prefs[k]; else prefs[k] = v;
   saveSettingsSoon();
+  if (k === 'theme') applyTheme();
 });
+
+// ---- Appearance (System / Light / Dark) ----
+// Pages theme themselves (public/theme.js); this keeps the native window and its buttons in step.
+const FRAME = { dark: { color: '#0d0d0d', symbolColor: '#c3c2b7' }, light: { color: '#f5f5f2', symbolColor: '#4a4943' } };
+function frameColors() {
+  const theme = settings.dashboardPrefs?.theme;   // never chosen: dark
+  return FRAME[theme === 'light' || (theme === 'system' && !nativeTheme.shouldUseDarkColors) ? 'light' : 'dark'];
+}
+function paintFrame() {
+  if (!win || win.isDestroyed()) return;
+  const { color, symbolColor } = frameColors();
+  win.setBackgroundColor(color);
+  if (!IS_MAC) win.setTitleBarOverlay({ color, symbolColor, height: 64 });
+}
+function applyTheme() {
+  // Native dialogs and menus too. Until a theme is chosen they follow the system, as before.
+  const theme = settings.dashboardPrefs?.theme;
+  nativeTheme.themeSource = theme === 'light' || theme === 'dark' ? theme : 'system';
+  paintFrame();
+}
+nativeTheme.on('updated', paintFrame);
 
 const DASHBOARD = 'dmapp://dashboard/';
 function endpoint() {
@@ -102,7 +124,7 @@ function dashboardProtocol() {
       const html = sec.htmlWithNonce(fs.readFileSync(path.join(__dirname, 'public','index.html'), 'utf8'));
       return new Response(html.body, { headers: { ...sec.BASE_HEADERS, ...html.headers, 'Content-Type':'text/html; charset=utf-8' } });
     }
-    if (request.method === 'GET' && u.pathname === '/session.js') return new Response(fs.readFileSync(path.join(__dirname,'public','session.js')), { headers: { 'Content-Type':'text/javascript; charset=utf-8' } });
+    if (request.method === 'GET' && ['/session.js', '/theme.js'].includes(u.pathname)) return new Response(fs.readFileSync(path.join(__dirname,'public',u.pathname)), { headers: { 'Content-Type':'text/javascript; charset=utf-8' } });
     const e = endpoint();
     if (!u.pathname.startsWith('/api/') || !e) return new Response(null, { status: 403 });
     try {
@@ -230,13 +252,14 @@ function startupEnabled() {
 // ---------------------------------------------------------------------------
 function createWindow({ show }) {
   if (IS_MAC && !show) app.setActivationPolicy('accessory');
+  const { color, symbolColor } = frameColors();
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 560, minHeight: 520, ...savedBounds(),
     ...(TEST.DM_WINDOW_SIZE ? (([w, h]) => ({ width: +w, height: +h }))(TEST.DM_WINDOW_SIZE.split('x')) : {}),
-    title: 'Device Monitor', icon: ICON, show: false, backgroundColor: '#0d0d0d',
+    title: 'Device Monitor', icon: ICON, show: false, backgroundColor: color,
     ...(IS_MAC
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 24 } }
-      : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0d0d0d', symbolColor: '#c3c2b7', height: 64 } }),
+      : { titleBarStyle: 'hidden', titleBarOverlay: { color, symbolColor, height: 64 } }),
     webPreferences: {
       session: dashboardSession,
       preload: path.join(__dirname, 'preload.js'),
@@ -466,6 +489,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     settingsFile = path.join(app.getPath('userData'), 'settings.json');
     loadSettings();
+    applyTheme();
     if (settings.token || settings.altHubUrls || (settings.mode === 'client' && !settings.enrollment)) {
       delete settings.token; delete settings.altHubUrls;
       if (settings.mode === 'client') { settings.mode = null; delete settings.hubUrl; delete settings.enrollment; }

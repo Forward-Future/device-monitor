@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
 <title>Device Monitor — Setup</title>
+<script src="../public/theme.js"></script>
 <style>
-  :root { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #232321; --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781; --border: rgba(255,255,255,0.10); --accent: #9085e9; --good: #25b864; --critical: #e66767; }
+  :root { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #232321; --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781; --border: rgba(255,255,255,0.10); --accent: #9085e9; --good: #25b864; --critical: #e66767; --on-accent: #0b0b0b; --inset: #0b0b0b; --box: #121211; --hover: #2c2c2a; }
+  :root[data-theme="light"] { color-scheme: light; --page: #f5f5f2; --surface-1: #ffffff; --surface-2: #eae9e4; --text-primary: #1a1a18; --text-secondary: #4a4943; --text-muted: #62605a; --border: rgba(0,0,0,0.13); --accent: #5b4fd1; --on-accent: #ffffff; --good: #178a4a; --critical: #c62a2f; --inset: #f7f7f4; --box: #f7f7f4; --hover: #dedcd6; }
+  :root[data-theme="light"] ::placeholder { color: var(--text-muted); opacity: 1; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; background: var(--page); color: var(--text-primary); font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
@@ -25,16 +28,16 @@
   .opt ul { margin: 0; padding-left: 18px; color: var(--text-secondary); }
   .tag { align-self: flex-start; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
   button { font: inherit; color: inherit; cursor: pointer; border-radius: 8px; padding: 9px 14px; border: 1px solid var(--border); background: var(--surface-2); }
-  button:hover:not(:disabled) { background: #2c2c2a; }
-  button.primary { background: var(--accent); border-color: transparent; color: #0b0b0b; font-weight: 600; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 600; }
   button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
   button.sm { padding: 5px 10px; font-size: 12px; }
   button:disabled { opacity: .6; cursor: default; }
   .spacer { flex: 1; }
-  input { font: inherit; color: var(--text-primary); background: #0b0b0b; border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; width: 100%; min-width: 0; }
+  input { font: inherit; color: var(--text-primary); background: var(--inset); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; width: 100%; min-width: 0; }
   input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .row { display: flex; gap: 8px; }
-  .ts-box { background: #121211; border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .ts-box { background: var(--box); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
   .ts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ts-title { font-size: 12px; font-weight: 600; color: var(--text-primary); display: inline-flex; align-items: center; gap: 7px; }
   .ts-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex: none; }
